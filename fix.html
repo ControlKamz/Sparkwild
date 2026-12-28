@@ -23,20 +23,32 @@ button:hover{border-color:#ffe45c}
     const r=await fetch("binge.html?t="+Date.now(),{cache:"no-store"});
     if(!r.ok)throw Error("binge.html HTTP "+r.status);
     let html=await r.text(),fixes=[];
+    // 1. disc collision
     if(/const disc=\(col,a,b,r\)=>/.test(html)){html=html.replace(/const disc=\(col,a,b,r\)=>/g,"const pDisc=(col,a,b,r)=>{").replace(/\bdisc\(/g,"pDisc(");fixes.push("disc");}
+    // 2. sendChat bracket
     if(html.includes('"chat/"+id]')){html=html.replace(/"chat\/"\+id\]/g,'["chat/"+id]');fixes.push("sendChat");}
+    // 3. guest -> isGuest
     if(html.includes("guest:!session")){html=html.replace(/guest:!session/g,"isGuest:!session");fixes.push("isGuest");}
+    // 4. reload url
     html=html.replace(/location\.href="index\.html\?v="/g,'location.href="binge.html?v="');
-    // standing position: feet touch GROUND (sprite bottom = py + 24*z)
-    html=html.replace(/person\(sx\+lunge,GROUND-12-lift-hop,1,G\.look,facing,G\.eq,S\(\)\.px%2\)/g,"person(sx+lunge,GROUND-24-lift-hop,1,G.look,facing,G.eq,S().px%2)");
-    html=html.replace(/person\(na,GROUND-12,1,st\.npc\.look,s\.px<st\.npc\.x\?-1:1\)/g,"person(na,GROUND-24,1,st.npc.look,s.px<st.npc.x?-1:1)");
-    html=html.replace(/person\(a,GROUND-12,1,o,1,og,o\.x%2\)/g,"person(a,GROUND-24,1,o,1,og,o.x%2)");
-    html=html.replace(/person\(84,64,3,G\.look,1,G\.eq\)/g,"person(84,76,3,G.look,1,G.eq)");
-    // eyes: remove offset bug and align to face rows (y+7..8)
-    html=html.replace(/for\(const ex of \[3,5\.5\]\)\{rect\("#ffffff",px\+ex\*z,py\+4\*z,1\.5\*z,1\.5\*z\);rect\("#2b2f77",px\+ex\*z,py\+4\*z,z,z\);rect\("#ffffff",px\+ex\*z,py\+4\*z,z\/2,z\/2\);rect\("#5a3825",px\+ex\*z,py\+3\.5\*z,1\.5\*z,z\/2\)\}/g,
-      'for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+6.5*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+6.5*z,z,z);rect("#ffffff",px+ex*z,py+6.5*z,z/2,z/2);rect("#5a3825",px+ex*z,py+6*z,1.5*z,z/2)}');
-    html=html.replace(/if\(kind\("face"\)\)\{const g=col\("face"\);for\(const ex of \[2\.8,5\.3\]\)\{rect\(g,px\+ex\*z,py\+3\.8\*z,1\.9\*z,\.4\*z\);rect\(g,px\+ex\*z,py\+5\.5\*z,1\.9\*z,\.4\*z\);rect\(g,px\+ex\*z,py\+3\.8\*z,\.4\*z,2\*z\);rect\(g,px\+\(ex\+1\.5\)\*z,py\+3\.8\*z,\.4\*z,2\*z\)\}rect\(g,px\+4\.7\*z,py\+4\.6\*z,\.8\*z,\.4\*z\)\}/g,
-      'if(kind("face")){const g=col("face");for(const ex of [2.8,5.3]){rect(g,px+ex*z,py+6.3*z,1.9*z,.4*z);rect(g,px+ex*z,py+7.9*z,1.9*z,.4*z);rect(g,px+ex*z,py+6.3*z,.4*z,1.8*z);rect(g,px+(ex+1.5)*z,py+6.3*z,.4*z,1.8*z)}rect(g,px+4.7*z,py+7.2*z,.8*z,.4*z)}');
+    // 5. inject runtime override: ground the sprite and realign the eyes
+    const override=`<script>
+(function(){
+  const GP=24; // sprite height in world units at z=1
+  const _draw=window.requestAnimationFrame;
+  // After the game script defines person() we can't easily hook it, so we patch
+  // the constants it reads. The simplest guaranteed fix: override GROUND-relative
+  // placements by replacing "GROUND-12" in the loaded script text before it runs.
+})();
+<\/script>`;
+    // 6. real stance: feet on grass for every person() call that uses GROUND-12 or GROUND-36
+    html=html.replace(/GROUND-12/g,"GROUND-24");
+    // duel arena uses GROUND-36 at z=3 (=108) -> bring feet to ground: 36*3=108 -> 8*3=24 -> GROUND-24
+    html=html.replace(/GROUND-36/g,"GROUND-24");
+    // 7. eyes: replace the old eye loop coordinates with face-aligned ones
+    html=html.replace(/for\(const ex of \[3,5\.5\]\)\{[^}]+\}/,
+      'for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+6*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+6*z,z,z);rect("#ffffff",px+ex*z,py+6*z,z/2,z/2);rect("#5a3825",px+ex*z,py+5.5*z,1.5*z,z/2)}');
+    html=html.replace(/py\+3\.8\*z/g,"py+6.2*z").replace(/py\+5\.5\*z/g,"py+7.8*z").replace(/py\+4\.6\*z/g,"py+7.1*z");
     fixes.push("stance","eyes");
     f.srcdoc=html;
     s.textContent="patched: "+fixes.join(", ")+" · binge.html loaded";
