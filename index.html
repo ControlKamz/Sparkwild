@@ -12,8 +12,8 @@
 body{margin:0;background:var(--bg);color:var(--fg);font:500 17px/1.4 'Pixelify Sans',monospace;font-variant-ligatures:none;overflow-x:hidden}
 main{max-width:100%;margin:0 auto;padding-block:0 48px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:8px}
 #hud{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;color:var(--mint);padding:8px 8px 0}
-#stagewrap{width:100vw;max-width:100vw;margin-left:calc(50% - 50vw);margin-right:calc(50% - 50vw);display:flex;justify-content:center}
-canvas{display:block;width:100vw;max-width:100vw;aspect-ratio:10/7;image-rendering:pixelated;image-rendering:crisp-edges;border-top:3px solid var(--panel);border-bottom:3px solid var(--panel);border-left:0;border-right:0;box-sizing:border-box;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+#stagewrap{width:90vw;max-width:90vw;margin-left:auto;margin-right:auto;display:flex;justify-content:center}
+canvas{display:block;width:90vw;max-width:90vw;aspect-ratio:10/7;image-rendering:pixelated;image-rendering:crisp-edges;border-top:3px solid var(--panel);border-bottom:3px solid var(--panel);border-left:0;border-right:0;box-sizing:border-box;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none}
 #msg{margin:0 8px;min-height:4.2em;border:3px solid var(--fg);padding:8px 10px;background:#000}
 button,input{font:inherit;background:var(--panel);color:var(--fg);border:2px solid var(--dim);padding:8px 10px;min-width:0}
 button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
@@ -95,7 +95,6 @@ const T=10,W=62,GROUND=100,END=56,LAST=500,GATE_LV=50;
 const ONLINE=!!(FIREBASE.apiKey&&FIREBASE.databaseURL)&&location.protocol.startsWith("http");
 const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
 const LOOKS=[["Hat","p",["#a45cff","#ff5f7a","#5fe08a","#4f8cff","#ffffff"]],["Shirt","b",["#4f8cff","#ff5f7a","#5fe08a","#ffd65c","#a45cff"]],["Skin","s",["#e8ab7a","#f6cfa8","#c68452","#9a5f38","#6b3f27"]]];
-// 8-bit hero sprite — chunkier, pure pixels, fewer colours (nes-style palette)
 const HERO=["........pppp........","......pppppppp......",".....pppyyyppPP.....","....pppppyppppPP....","..PPPPPPPPPPPPPPPP..",".....hhhhhhhhhh.....","....hhhsssssshhh....","....hssssssssssh....","....hssssssssssh....","....hssssssssssh....","....hsssssssssSh....",".....sssssSSsss.....",".....ssssmmmsss.....","......SSSSSSSS......","....bbbcccccbbbB....","...bbbbbcccbbbbBB...","..bbbbbbbcbbbbbbBB..","..bbBbbbbbbbbbbBbB..","..nnBbbbbbbbbbbBnn..","..nnllllggglllllnn..",".....kkkkkkkkkK.....",".....kkkK..kkkK.....","....ttttT..ttttT....","....TTTTT..TTTTT...."];
 const STRIDE=["....kkkK....kkkK....","...ttttT....ttttT...","...TTTTT....TTTTT..."];
 const REGIONS=[["Village Road",0,"#4fc02a","#8a5a32","#4f9df0","#ffd9b0"],["Glow Forest",1,"#2f8a1c","#5a3f2c","#2f7a9d","#a8d8b0"],["Castle Gates",2,"#d94f4f","#b7a58c","#7a6fd0","#ffb08a"],["Sunny Beach",1,"#ffe08a","#d9b36a","#38b6f0","#c8f4ff"],["Snow Hills",0,"#ffffff","#8fa6c4","#7fb4e8","#eaf6ff"],["Desert Market",0,"#e8a44c","#a8703a","#5aa8e0","#ffe6a8"],["Sky Bridge",2,"#ffffff","#9aa0d0","#3f8cff","#d8ecff"],["Gear City",2,"#52e0c4","#6b6f99","#566fc0","#c9d4ff"],["Candy Fields",1,"#ff8fc4","#b5587e","#8fb8ff","#ffd6ec"],["Star Harbor",0,"#4f8cff","#4a4f78","#3a3f9c","#b98ae8"]];
@@ -615,21 +614,17 @@ function aim(e){const b=cv.getBoundingClientRect();mouse=[(e.clientX-b.left)/b.w
 cv.addEventListener("pointermove",aim);cv.addEventListener("pointerdown",aim);
 for(const ev of ["pointerleave","pointercancel"])cv.addEventListener(ev,()=>mouse=null);
 const cache2={};
-// 8-bit sprite renderer — strict palette, no smoothing, no gradients, no sub-pixel
 function sprite(key,map,colors,fine){if(cache2[key])return cache2[key];
 const h=map.length,w=map[0].length,at=(i,j)=>i>=0&&j>=0&&i<w&&j<h&&colors[map[j][i]]?map[j][i]:"";
-// 8-bit: no anti-alias upscale — draw at 1x logical pixel, then the game canvas upscales 2x
 const c=document.createElement("canvas");c.width=w+2;c.height=h+2;const g=c.getContext("2d");g.imageSmoothingEnabled=false;
 const px=(i,j,col)=>{g.fillStyle=col;g.fillRect(i,j,1,1)};
 const get=(i,j)=>at(i,j);
 for(let j=-1;j<=h;j++)for(let i=-1;i<=w;i++){
   const ch=get(i,j);
   if(!ch){
-    // 1-pixel outline only where the sprite actually borders empty space
     if(get(i+1,j)||get(i-1,j)||get(i,j+1)||get(i,j-1))px(i+1,j+1,"#171430");
     continue;
   }
-  // 8-bit flat shading: top-left highlight, bottom-right shadow
   let col=colors[ch];
   const up=get(i,j-1),left=get(i-1,j),down=get(i,j+1),right=get(i+1,j);
   if(!up||!left)col=shade(col,+.16);
@@ -637,7 +632,6 @@ for(let j=-1;j<=h;j++)for(let i=-1;i<=w;i++){
   px(i+1,j+1,col);
 }
 return cache2[key]=c}
-// 8-bit shade helper: quantise brightness, no alpha
 function shade(hex,amt){
   if(hex[0]!=="#")return hex;
   const n=parseInt(hex.slice(1),16),r=(n>>16)&255,g=(n>>8)&255,b=n&255;
@@ -835,13 +829,11 @@ const txt=(s,a,b)=>{x.font="6px 'Pixelify Sans',monospace";x.textAlign="left";x.
 panel(139,3,58,19);disc(147,9,2.5,"#ff5f7a");rect("#e3ecff",146,5,2,3);txt(String(G.inv.potion||0),152,11);disc(147,17,2.5,"#c9ccd8");disc(147,17,1,"#4a4f78");txt(String(G.inv.gears||0),152,19);
 txt("Lv "+level(),170,11);
 }
-// 8-bit speaker icon shown next to any talking character
 function speakerIcon(a,b,t){
   const f=still?0:Math.floor(t/120)%3;
   rect("#171430",a-1,b-1,8,6);
   rect("#ffe45c",a,b+1,2,2);
   rect("#ffe45c",a+2,b,2,4);
-  // sound waves
   if(f>=1)rect("#ffffff",a+5,b,.8,4);
   if(f>=2){rect("#ffffff",a+6,b-1,.8,6);}
 }
@@ -872,19 +864,17 @@ const ca=st.chest.x*T-camX,cc=CHEST[st.chest.tier][1];
 chestArt(ca-1,cc,s.chest,st.chest.tier);if(!s.chest&&nearChest())label(keyLabel(keybinds.bag),ca+5,GROUND-15)
 for(const m of alive()){const a=m.x*T-camX;if(a<-30||a>210)continue;monster(m,a,t);if(Math.abs(m.x-s.px)<=6)label(m.name,a+(m.boss?15:5),GROUND-(m.boss?34:18))}
 for(const [id,o] of net?others():[]){const a=o.x*T-camX;if(a<-20||a>210)continue;const og=wear(o.g);if(og.pet)pet(og.pet,a-11,t);person(a,GROUND-12,1,o,1,og,o.x%2);label((o.champ?"[1000] ":"")+String(o.name).slice(0,12)+(o.stage==s.stage&&o.track==G.in?"":" "+(o.track=="dun"?"D":"S")+(+o.stage||1)),a+5,GROUND-15);
-  // speaker icon if that player is talking
   if(o.talk)speakerIcon(a+8,GROUND-22,t);
 }
 const sx=s.px*T-camX,up=Math.max(0,1-(performance.now()-jumpAt)/450),lift=Math.round(Math.sin(up*Math.PI)*18);
 rect("rgba(0,0,0,.35)",sx+1,GROUND-1,8,2);if(G.eq.pet)pet(G.eq.pet,sx-facing*11,t);const age=(performance.now()-swingAt)/LASTS[swing.kind],lunge=age>=0&&age<.5&&swing.kind!="wand"?facing*Math.sin(age*6.28)*4:0,hop=swing.kind=="hammer"&&age>=0&&age<.4?Math.sin(age/.4*3.14)*7:0;
 pose=poseFor(swingAt,swing);person(sx+lunge,GROUND-12-lift-hop,1,G.look,facing,G.eq,S().px%2);pose=0;
-// speaker icon on the player when they're talking
 if(voice.talking)speakerIcon(sx+facing*7,GROUND-22-lift-hop,t);
 effect(swingAt,swing,sx+5,GROUND-7-lift,facing,t);
 overlay()}
 
 // ============================================================
-// KEYBOARD — arrows work alongside WASD, both bound to left/right/jump
+// KEYBOARD — arrow keys work alongside WASD
 // ============================================================
 const ARROW_ALIAS={arrowleft:"left",arrowright:"right",arrowup:"jump",arrowdown:"",a:"left",d:"right",w:"jump",s:""};
 addEventListener("keydown",e=>{
