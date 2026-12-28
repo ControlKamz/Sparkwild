@@ -304,7 +304,7 @@ const d=await r.json();if(!r.ok)throw Error((d.error&&d.error.message)||"Request
 const auth=(what,body)=>api("https://identitytoolkit.googleapis.com/v1/accounts:"+what+"?key="+FIREBASE.apiKey,body);
 async function idToken(){if(!session)return null;if(Date.now()-session.at<3000000)return session.token;
 const d=await api("https://securetoken.googleapis.com/v1/token?key="+FIREBASE.apiKey,{grant_type:"refresh_token",refresh_token:session.refresh},true);
-session={uid:d.user_id,token:d.id_token,refresh:d.refresh_token,at:Date.now()};setCookie("sw_login",session.refresh,30);return session.token}
+session={...session,uid:d.user_id,token:d.id_token,refresh:d.refresh_token,at:Date.now()};setCookie("sw_login",session.refresh,30);return session.token}
 const NICE={EMAIL_EXISTS:"That email already has an account. Log in instead.",INVALID_LOGIN_CREDENTIALS:"Wrong email or password.",INVALID_EMAIL:"That is not a valid email address."};
 const fail=e=>say(NICE[e.message]||(e.message.startsWith("WEAK")?"Use a password of at least 6 characters.":"That did not work: "+e.message),300);
 const cleanName=v=>v.replace(/[^A-Za-z0-9 ]/g,"").trim().slice(0,12);
@@ -313,8 +313,9 @@ await auth("sendOobCode",{requestType:"VERIFY_EMAIL",idToken:d.idToken});say("Ch
 async function login(email,pass,name){const d=await auth("signInWithPassword",{email,password:pass,returnSecureToken:true});
 const u=(await auth("lookup",{idToken:d.idToken})).users[0];
 if(!u.emailVerified){await auth("sendOobCode",{requestType:"VERIFY_EMAIL",idToken:d.idToken}).catch(()=>{});say("Your email is not verified yet. Tap the link we emailed you, then Log in.",300);return}
-session={uid:d.localId,token:d.idToken,refresh:d.refreshToken,at:Date.now()};setCookie("sw_login",session.refresh,30);signedIn(name)}
-async function resume(){session={refresh:getCookie("sw_login"),at:0};await idToken();signedIn("")}
+session={uid:d.localId,email:u.email,name:u.displayName||"",token:d.idToken,refresh:d.refreshToken,at:Date.now()};setCookie("sw_login",session.refresh,30);signedIn(name)}
+async function resume(){session={refresh:getCookie("sw_login"),at:0};const token=await idToken(),u=(await auth("lookup",{idToken:token})).users[0];
+if(!u.emailVerified)throw Error("Your email is not verified.");session.email=u.email;session.name=u.displayName||"";signedIn("")}
 async function fetchSave(){const r=await fetch(db("saves/"+session.uid,"?auth="+await idToken()));if(!r.ok)throw Error("Could not load your save");return r.json()}
 async function signedIn(name){const d=await fetchSave();slot=session.uid;guest=false;
 if(d)merge(d);else G=fresh(name||"Player");if(name)G.name=name;save();go("camp")}
@@ -326,8 +327,9 @@ catch(e){dirty=true}saving=false}
 async function logout(){await sync();leave();session=null;setCookie("sw_login","",0);go("menu")}
 
 // ---- online: world, chat, duels ----
-let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false;
+let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false,requestPollAt=0,seenRequestIds=new Set();
 const db=(path,q="")=>FIREBASE.databaseURL.replace(/\/+$/,"")+"/"+path+".json"+q;
+const DEV_EMAIL="tembochigomezgo01@gmail.com";
 const now2=()=>Date.now()+clock;
 const others=()=>Object.entries(players).filter(([id,o])=>o&&(!session||id!=session.uid)&&now2()-o.t<15000);
 const here=()=>others().filter(([,o])=>o.track==G.in&&o.stage==S().stage);
@@ -335,9 +337,22 @@ const duel={state:"",vs:"",qt:0,match:"",mine:0,theirs:0,last:0,poll:0};
 async function send(force){if(!ONLINE||!session||mode!="play")return;
 const me={name:cleanName(G.name)||"Player",x:S().px,track:G.in,stage:S().stage,p:G.look.p,b:G.look.b,s:G.look.s,lv:level(),champ:G.champion,q:!!duel.state,vs:duel.vs,qt:duel.qt,g:SLOTS.map(sl=>G.eq[sl]).filter(Boolean).join(","),talk:voice.talking},key=JSON.stringify(me);
 if(!force&&key==lastSent&&Date.now()-lastAt<5000)return;lastSent=key;lastAt=Date.now();
-try{const r=await fetch(db("players/"+session.uid,"?auth="+await idToken()),{method:"PUT",body:JSON.stringify({...me,t:{".sv":"timestamp"}})});
-if(!r.ok)throw 0;clock=(await r.json()).t-Date.now();connected=true}catch(e){connected=false;lastSent=""}hud()}
-function leave(){duelEnd();if(!ONLINE||!session)return;lastSent="";fetch(db("players/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{})}
+try{const token=await idToken(),r=await fetch(db("players/"+session.uid,"?auth="+token),{method:"PUT",body:JSON.stringify({...me,t:{".sv":"timestamp"}})});
+if(!r.ok)throw 0;clock=(await r.json()).t-Date.now();connected=true;
+if(session.email&&session.email.toLowerCase()==DEV_EMAIL)try{const presence=await fetch(db("devOnline?auth="+token),{method:"PUT",body:JSON.stringify({t:{".sv":"timestamp"}})});if(!presence.ok)throw Error("HTTP "+presence.status)}catch(e){console.error("Dev presence update failed:",e)}}catch(e){connected=false;lastSent=""}hud()}
+function leave(){duelEnd();if(!ONLINE||!session)return;lastSent="";fetch(db("players/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});
+if(session.email&&session.email.toLowerCase()==DEV_EMAIL)fetch(db("devOnline?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{})}
+async function pollChangeRequests(){
+if(!session||session.email.toLowerCase()!=DEV_EMAIL||mode!="play"||Date.now()-requestPollAt<5000)return;
+requestPollAt=Date.now();
+try{const r=await fetch(db("requests?auth="+encodeURIComponent(await idToken())));if(!r.ok)throw Error("HTTP "+r.status);
+const all=await r.json()||{};
+for(const [id,req] of Object.entries(all)){
+if(!req||req.status!="pending"||seenRequestIds.has(id))continue;
+seenRequestIds.add(id);say((cleanName(req.fromName||"Someone")||"Someone")+" would like to see this in Sparkwild",520)
+}
+}catch(e){console.error("Change request notification failed:",e)}
+}
 function stream(url,get,set,done){const es=new EventSource(url);
 const apply=(e,merge)=>{const {path,data}=JSON.parse(e.data),[id,field]=path.split("/").filter(Boolean);let t=get();
 if(!id){if(!merge)t=data||{};else for(const k in data){if(data[k])t[k]=data[k];else delete t[k]}}
@@ -555,7 +570,7 @@ function drawSettings(){
     grid.append(label,kb);
   }
   const reset=button("Reset to defaults",()=>{keybinds=Object.assign({},DEFAULT_KEYS);saveKeys();drawSettings();say("Keybinds reset.",300)});
-  const reqLink=button("Change requests",()=>{window.open("deeplink.html","_blank")},"Open change requests page");
+  const reqLink=button("Change requests",()=>{window.open("deeplinkreq.html?name="+encodeURIComponent(cleanName(G.name)||"Player"),"_blank")},"Open change requests page");
   const done=button("Done",()=>{closeSettings();say("Settings closed.")});
   box.replaceChildren(head,hint,grid,row(reset,reqLink,done));
 }
@@ -917,7 +932,7 @@ if(ONLINE){let ticking=false,lastSync=0;setInterval(async()=>{
   send();
   if(Date.now()-lastSync>1000){lastSync=Date.now();sync()}
   if(ticking)return;ticking=true;
-  try{await duelTick();await voiceTick();await tradeTick()}catch(e){}
+  try{await duelTick();await voiceTick();await tradeTick();await pollChangeRequests()}catch(e){}
   ticking=false;
 },250)}
 </script>

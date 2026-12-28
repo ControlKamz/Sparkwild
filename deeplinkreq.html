@@ -50,20 +50,14 @@ footer a:hover{color:var(--gold)}
 <p id="status">Checking sign-in…</p>
 
 <section id="auth-section" hidden>
-  <h2>Admin sign-in</h2>
-  <p>Only <code>tembochigomezgo01@gmail.com</code> can access this page.</p>
-  <input id="email" type="email" placeholder="Email" autocomplete="email" value="tembochigomezgo01@gmail.com">
+  <h2>Sign in to request a change</h2>
+  <p>Sign in with your verified Sparkwild account. Requests will be shown to Dev in-game.</p>
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
   <input id="password" type="password" placeholder="Password" autocomplete="current-password">
   <div class="row">
     <button id="signin">Sign in</button>
   </div>
   <p id="auth-msg"></p>
-</section>
-
-<section id="denied-section" hidden>
-  <h2>Access denied</h2>
-  <p>You are signed in as <b id="signed-email"></b>. This page is restricted to the admin account.</p>
-  <div class="row"><button id="signout2">Sign out</button></div>
 </section>
 
 <section id="main-section" hidden>
@@ -90,6 +84,7 @@ footer a:hover{color:var(--gold)}
   </div>
   <p id="submit-msg"></p>
 
+  <div id="admin-tools" hidden>
   <h2>Requests</h2>
   <div class="row">
     <select id="filter" aria-label="Filter">
@@ -101,6 +96,7 @@ footer a:hover{color:var(--gold)}
     </select>
   </div>
   <div id="list"></div>
+  </div>
 </section>
 
 <footer>
@@ -126,6 +122,7 @@ const ADMIN_EMAIL = "tembochigomezgo01@gmail.com";
 const $ = id => document.getElementById(id);
 let session = null;
 let requests = {};
+const requestName = new URLSearchParams(location.search).get("name") || "";
 
 function setCookie(k, v, days = 30) {
   try {
@@ -158,8 +155,8 @@ async function refreshToken() {
   if (!session || !session.refresh) return null;
   const d = await api("https://securetoken.googleapis.com/v1/token?key=" + FIREBASE.apiKey,
     { grant_type: "refresh_token", refresh_token: session.refresh }, true);
-  session = { uid: d.user_id, email: session.email, token: d.id_token, refresh: d.refresh_token, at: Date.now() };
-  setCookie("sw_admin", d.refresh_token, 30);
+  session = { ...session, uid: d.user_id, token: d.id_token, refresh: d.refresh_token, at: Date.now() };
+  setCookie("sw_requests_login", d.refresh_token, 30);
   return session.token;
 }
 async function ensureToken() {
@@ -168,11 +165,11 @@ async function ensureToken() {
   return refreshToken();
 }
 async function resume() {
-  const refresh = getCookie("sw_admin");
+  const refresh = getCookie("sw_requests_login") || getCookie("sw_login") || getCookie("sw_admin");
   if (!refresh) return false;
   session = { uid: "", email: "", token: "", refresh, at: 0 };
   try { await refreshToken(); return true; }
-  catch (e) { session = null; setCookie("sw_admin", "", 0); return false; }
+  catch (e) { session = null; setCookie("sw_requests_login", "", 0); return false; }
 }
 
 function setMsg(id, text, cls) {
@@ -184,12 +181,8 @@ function setMsg(id, text, cls) {
 function show(which, email) {
   $("auth-section").hidden = which !== "auth-section";
   $("main-section").hidden = which !== "main-section";
-  $("denied-section").hidden = which !== "denied-section";
   if (which === "main-section") setMsg("status", "Signed in as " + (email || "admin"), "ok");
-  else if (which === "denied-section") {
-    $("signed-email").textContent = email || "unknown";
-    setMsg("status", "Access denied.", "bad");
-  } else setMsg("status", "Not signed in.", "");
+  else setMsg("status", "Not signed in.", "");
 }
 
 async function checkAuth() {
@@ -198,23 +191,23 @@ async function checkAuth() {
   try {
     const token = await ensureToken();
     const u = (await auth("lookup", { idToken: token })).users[0];
-    if (!u.emailVerified || u.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-      show("denied-section", u.email);
-      return;
-    }
+    if (!u.emailVerified) throw new Error("Verify your email before submitting a change request.");
     session.email = u.email;
+    session.name = u.displayName || "";
+    session.isAdmin = u.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
     show("main-section", u.email);
-    await loadRequests();
+    $("admin-tools").hidden = !session.isAdmin;
+    if (session.isAdmin) await loadRequests();
   } catch (e) {
     session = null;
-    setCookie("sw_admin", "", 0);
+    setCookie("sw_requests_login", "", 0);
     show("auth-section");
-    setMsg("status", "Session invalid. Sign in again.", "bad");
+    setMsg("status", e.message || "Session invalid. Sign in again.", "bad");
   }
 }
 
 async function loadRequests() {
-  if (!session) return;
+  if (!session || !session.isAdmin) return;
   try {
     const token = await ensureToken();
     const r = await fetch(DB + "/requests.json?auth=" + encodeURIComponent(token));
@@ -234,9 +227,12 @@ async function submitRequest() {
   if (!body) { setMsg("submit-msg", "Description is required.", "bad"); return; }
   const token = await ensureToken();
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const fromName = String(requestName || session.name || session.email.split("@")[0])
+    .replace(/[^A-Za-z0-9 ]/g, "").trim().slice(0, 12) || "Player";
   const req = {
     from: session.uid,
     fromEmail: session.email,
+    fromName,
     title, body,
     category: $("category").value,
     priority: $("priority").value,
@@ -250,17 +246,30 @@ async function submitRequest() {
       body: JSON.stringify(req)
     });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    setMsg("submit-msg", "Request submitted!", "ok");
+    let statusMessage = "Request submitted.";
+    try {
+      const presence = await fetch(DB + "/devOnline.json");
+      if (!presence.ok) throw new Error("HTTP " + presence.status);
+      const online = await presence.json();
+      if (!online || !online.t || Date.now() - online.t > 15000) {
+        statusMessage += " Dev isn't online.";
+      } else {
+        statusMessage += " Dev has been notified in-game.";
+      }
+    } catch (e) {
+      statusMessage += " Dev's online status couldn't be checked.";
+    }
+    setMsg("submit-msg", statusMessage, "ok");
     $("title").value = "";
     $("body").value = "";
-    await loadRequests();
+    if (session.isAdmin) await loadRequests();
   } catch (e) {
     setMsg("submit-msg", "Failed: " + e.message, "bad");
   }
 }
 
 async function setStatus(id, status) {
-  if (!session) return;
+  if (!session || !session.isAdmin) return;
   try {
     const token = await ensureToken();
     const r = await fetch(DB + "/requests/" + id + "/status.json?auth=" + encodeURIComponent(token), {
@@ -316,6 +325,7 @@ function renderList() {
       <div class="req" data-id="${esc(r.id)}">
         <div class="req-head">
           <b>${esc(r.title)}</b>
+          <span class="muted">from ${esc(r.fromName || r.fromEmail || "Player")}</span>
           <span class="badge cat">${esc(r.category)}</span>
           <span class="badge pri ${esc(r.priority)}">${esc(r.priority)}</span>
           <span class="badge st ${esc(r.status)}">${esc(r.status)}</span>
@@ -352,7 +362,7 @@ $("signin").onclick = async () => {
   try {
     const d = await auth("signInWithPassword", { email, password: pass, returnSecureToken: true });
     session = { uid: d.localId, email, token: d.idToken, refresh: d.refreshToken, at: Date.now() };
-    setCookie("sw_admin", d.refreshToken, 30);
+    setCookie("sw_requests_login", d.refreshToken, 30);
     setMsg("auth-msg", "", "");
     await checkAuth();
   } catch (e) {
@@ -361,9 +371,10 @@ $("signin").onclick = async () => {
 };
 $("password").addEventListener("keydown", e => { if (e.key === "Enter") $("signin").click(); });
 
-$("signout").onclick = $("signout2").onclick = () => {
+$("signout").onclick = () => {
   session = null;
   requests = {};
+  setCookie("sw_requests_login", "", 0);
   setCookie("sw_admin", "", 0);
   show("auth-section");
 };
