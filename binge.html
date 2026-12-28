@@ -821,7 +821,7 @@ function paint(land){if(layers[land])return layers[land];
 const [top,bottom,farC,midC,nearC,kind]=SKIES[land],made=()=>{const c=document.createElement("canvas");c.width=BW;c.height=BH;return c},L=[made(),made(),made(),made()];
 let g;const on=i=>g=L[i].getContext("2d"),f=(col,a,b,w,h)=>{g.fillStyle=col;g.fillRect(Math.round(a),Math.round(b),Math.round(w),Math.round(h))};
 const wrap=(col,a,b,w,h)=>{a=((a%BW)+BW)%BW;f(col,a,b,w,h);if(a+w>BW)f(col,a-BW,b,w,h)};
-const disc=(col,a,b,r)=>{for(let y=-r;y<=r;y+=2){const w=Math.round(Math.sqrt(r*r-y*y))*2;wrap(col,a-w/2,b+y,w,2)}};
+const pDisc=(col,a,b,r)=>{for(let y=-r;y<=r;y+=2){const w=Math.round(Math.sqrt(r*r-y*y))*2;wrap(col,a-w/2,b+y,w,2)}};
 const tri=(a,p,o=0)=>Math.abs(((a+o)%p)/p*2-1),wave=(a,k,o=0)=>Math.sin(a/BW*6.2832*k+o);
 const range=(height,col,light,cap)=>{let last=height(BW-2);for(let a=0;a<BW;a+=2){const h=Math.round(height(a)/2)*2,y=BH-h,rising=h>=last;
 f(col,a,y,2,h);f(rising?light:mix(col,"#1a1040",.22),a,y,2,rising?6:10);
@@ -841,8 +841,8 @@ on(2);const mid=a=>42+16*wave(a,3,land)+8*wave(a,7,2);
 const pine=(a,base,h,col,snow)=>{for(let y=0;y<h;y+=4){const w=4+Math.round((y%16+y*.35)/2)*2;wrap(col,a-w/2,base-h+y,w,4);wrap(mix(col,"#ffffff",.16),a-w/2,base-h+y,w/2,2);if(snow&&y%16<6)wrap("#ffffff",a-w/2,base-h+y,w*.7,2)}wrap("#4a3220",a-2,base-4,4,8)};
 if(kind=="sea"){f(midC,0,142,BW,58);for(let y=146;y<200;y+=6)for(let a=0;a<BW;a+=24)wrap(mix(midC,"#ffffff",.3),a+rnd(a,y)*16,y,6+rnd(y,a)*10,2);
 for(const c of [130,460,690]){wrap("#8a5a32",c-14,150,28,6);wrap("#5a3825",c-10,156,20,2);wrap("#4a3220",c,118,2,32);for(let y=0;y<28;y+=2)wrap("#ffffff",c+3,120+y,y*.6+2,2)}}
-else if(kind=="isles"){for(const [c,y,r] of [[90,118,44],[330,84,30],[520,130,52],[710,96,34]]){for(let k=0;k<r;k+=2)wrap(k<6?"#6fc46a":mix("#8a6a5a","#3a2a5a",k/r),c-r+k*.9,y+k,(r-k*.9)*2,2);disc("#3f9a58",c-r*.3,y-8,10);disc("#57b868",c+r*.2,y-12,14);wrap("rgba(255,255,255,.7)",c+r*.4,y+6,4,60)}
-for(let a=0;a<BW;a+=36)disc("#ffffff",a,196+rnd(a,3)*8,26)}
+else if(kind=="isles"){for(const [c,y,r] of [[90,118,44],[330,84,30],[520,130,52],[710,96,34]]){for(let k=0;k<r;k+=2)wrap(k<6?"#6fc46a":mix("#8a6a5a","#3a2a5a",k/r),c-r+k*.9,y+k,(r-k*.9)*2,2);pDisc("#3f9a58",c-r*.3,y-8,10);pDisc("#57b868",c+r*.2,y-12,14);wrap("rgba(255,255,255,.7)",c+r*.4,y+6,4,60)}
+for(let a=0;a<BW;a+=36)pDisc("#ffffff",a,196+rnd(a,3)*8,26)}
 else if(kind=="city"){for(let a=0;a<BW;a+=40){const h=50+Math.round(rnd(a,4)*60),w=30+Math.round(rnd(a,5)*8);wrap(midC,a,BH-h,w,h);wrap(mix(midC,"#ffffff",.2),a,BH-h,4,h);wrap(mix(midC,"#ffffff",.3),a,BH-h,w,4);
 if(rnd(a,6)>.5){wrap(midC,a+w/2-2,BH-h-18,4,18);wrap("#ff5f7a",a+w/2-2,BH-h-22,4,4)}for(let y=BH-h+10;y<BH-10;y+=12)for(let u=6;u<w-6;u+=10)wrap(rnd(a+u,y)>.55?"#ffe45c":mix(midC,"#000000",.25),a+u,y,4,6)}}
 else if(kind=="cave"){range(mid,midC,mix(midC,"#ffffff",.14));for(let i=0;i<14;i++){const a=i*57+rnd(i,2)*30,h=20+rnd(i,3)*44,col=["#52e0c4","#ff8fc4","#ffe45c","#8fb8ff"][i%4];for(let y=0;y<h;y+=2){const w=Math.max(2,Math.round(y/h*7)*2);wrap(mix(col,midC,.25),a-w/2,BH-30-h+y,w,2);wrap(mix(col,"#ffffff",.3),a-w/2,BH-30-h+y,w/2,2)}}}
@@ -852,10 +852,10 @@ if(kind=="pines")for(let a=0;a<BW;a+=18)pine(a+rnd(a,1)*10,BH-mid(a)+18,34+rnd(a
 if(kind=="snow")for(let a=0;a<BW;a+=44)pine(a+rnd(a,1)*20,BH-mid(a)+14,26+rnd(a,2)*26,"#2f6a5a",true);
 if(kind=="keep"){for(const c of [200,600]){const b=BH-mid(c)+6,col="#554a80";wrap(col,c-44,b-34,88,40);for(let k=-44;k<40;k+=14)wrap(col,c+k,b-40,8,6);for(const [u,h] of [[-56,66],[40,66],[-10,86]]){wrap(col,c+u,b-h,20,h+6);for(let y=0;y<18;y+=2)wrap("#c8556a",c+u+10-y*.7,b-h-20+y,y*1.4+2);wrap("#ffe45c",c+u+8,b-h+10,4,8)}}}
 if(kind=="dunes")for(let i=0;i<6;i++){const a=60+i*130+rnd(i,4)*40,b=BH-mid(a)+4;wrap("#3f8a58",a-4,b-36,8,40);wrap("#3f8a58",a-14,b-26,10,5);wrap("#3f8a58",a-14,b-34,5,10);wrap("#3f8a58",a+4,b-20,10,5);wrap("#3f8a58",a+9,b-30,5,12);wrap("#74c088",a-4,b-36,2,38)}
-if(kind=="candy")for(let i=0;i<9;i++){const a=40+i*88+rnd(i,4)*30,b=BH-mid(a)-rnd(i,5)*22;wrap("#ffffff",a-2,b-18,4,30);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,16);disc("#ffffff",a,b-28,10);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,5)}
+if(kind=="candy")for(let i=0;i<9;i++){const a=40+i*88+rnd(i,4)*30,b=BH-mid(a)-rnd(i,5)*22;wrap("#ffffff",a-2,b-18,4,30);pDisc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,16);pDisc("#ffffff",a,b-28,10);pDisc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,5)}
 if(kind=="harbor")for(let a=20;a<BW;a+=66){const b=BH-mid(a)-4;wrap("#1c1f4a",a,b-16,30,22);for(let y=0;y<10;y+=2)wrap("#14163a",a+13-y*1.6,b-26+y,4+y*3.2,2);wrap("#ffd65c",a+6,b-10,6,6);wrap("#ffd65c",a+18,b-10,6,6)}}
 on(3);if(kind!="isles"&&kind!="cave"){const near=a=>18+10*wave(a,4,land*2)+5*wave(a,9);range(near,nearC,mix(nearC,"#ffffff",.25));
-for(let i=0;i<46;i++){const a=rnd(i,11)*BW,b=BH-near(a)+3;if(kind=="sea"||kind=="dunes"){wrap(mix(nearC,"#000000",.15),a,b,8,3)}else{const c=kind=="snow"?"#dbeafc":kind=="candy"?"#ff8fc4":mix(nearC,"#000000",.14);disc(c,a,b,6+rnd(i,12)*5);disc(mix(c,"#ffffff",.2),a-3,b-3,3)}}}
+for(let i=0;i<46;i++){const a=rnd(i,11)*BW,b=BH-near(a)+3;if(kind=="sea"||kind=="dunes"){wrap(mix(nearC,"#000000",.15),a,b,8,3)}else{const c=kind=="snow"?"#dbeafc":kind=="candy"?"#ff8fc4":mix(nearC,"#000000",.14);pDisc(c,a,b,6+rnd(i,12)*5);pDisc(mix(c,"#ffffff",.2),a-3,b-3,3)}}}
 return layers[land]=L}
 function backdrop(t,camX,land){const L=paint(land),kind=SKIES[land][5],slide=(c,speed)=>{const o=-((camX*speed)%(BW/2));for(let a=o;a<200;a+=BW/2)x.drawImage(c,a,0,BW/2,BH/2)};
 x.imageSmoothingEnabled=false;
