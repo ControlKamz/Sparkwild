@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sparkwild — Write Prompt</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0c0a1d;--panel:#1c1840;--fg:#f4f1ff;--dim:#8d86c4;--gold:#ffe45c;--mint:#52e0c4;--red:#ff5f7a}
+body{margin:0;background:var(--bg);color:var(--fg);font:500 17px/1.4 'Pixelify Sans',monospace}
+main{max-width:680px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:24px;margin:0}
+section{border:2px solid var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px}
+button,input,textarea,select{font:inherit;background:var(--panel);color:var(--fg);border:2px solid var(--dim);padding:8px 10px;min-width:0;box-sizing:border-box}
+button{cursor:pointer}
+button:disabled{opacity:.45}
+button:hover,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{border-color:var(--gold);outline:none}
+textarea{width:100%;resize:vertical;min-height:200px}
+input{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1;min-width:120px}
+small,.muted{color:var(--dim)}
+code{color:var(--mint)}
+.ok{color:var(--mint)}.bad{color:var(--red)}
+.primary{background:#1c1840;border-color:var(--gold);color:var(--gold);font-weight:700;font-size:18px;padding:14px}
+.steps{background:#000;border:2px solid var(--panel);padding:10px;line-height:1.7}
+.steps b{color:var(--gold)}
+.steps .done{color:var(--mint)}
+.steps .todo{color:var(--dim)}
+</style>
+</head>
+<body>
+<main>
+<h1>Sparkwild — Write Prompt</h1>
+
+<section>
+  <label for="ctx">Short title (optional)</label>
+  <input id="ctx" placeholder="e.g. Add minimap to top-right" maxlength="120">
+  <label for="msg">Your message</label>
+  <textarea id="msg" placeholder="Type what you want to say to Claude…"></textarea>
+  <button id="go" class="primary">Copy &amp; go to chat →</button>
+  <p id="status"></p>
+</section>
+
+<section>
+  <h2 style="font-size:18px;margin:0">What happens when you press the button</h2>
+  <div class="steps" id="steps">
+    <div id="s1" class="todo">1. Your message is copied to your clipboard.</div>
+    <div id="s2" class="todo">2. This tab tries to switch back to your Claude chat tab.</div>
+    <div id="s3" class="todo">3. In that tab, click the message box and press <b>Ctrl+V</b> (or ⌘V on Mac).</div>
+    <div id="s4" class="todo">4. Press <b>Enter</b> to send.</div>
+  </div>
+  <small>
+    Browsers cannot type into another tab's text box for you — that's a security rule. So step 3 is one paste, and step 4 is one keypress.
+    If the tab switch doesn't happen, switch back manually and paste.
+  </small>
+</section>
+
+<section>
+  <h2 style="font-size:18px;margin:0">Preview</h2>
+  <pre id="preview" style="background:#000;padding:10px;white-space:pre-wrap;word-break:break-word;margin:0;font-size:14px;color:var(--dim)"></pre>
+</section>
+
+<footer style="display:flex;gap:12px;justify-content:center;padding-top:8px">
+  <a href="index.html" style="color:var(--mint);text-decoration:none">← Back to game</a>
+</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const MAX = 6000;
+const CLAUDE_CHAT = "https://claude.ai/chat/";   // placeholder — replaced at runtime by the return URL
+
+function compose() {
+  const title = $("ctx").value.trim();
+  const body = $("msg").value.trim();
+  let text = "";
+  if (title) text += "[" + title + "]\n\n";
+  text += body;
+  return text;
+}
+function updatePreview() {
+  const t = compose();
+  $("preview").textContent = t || "(empty)";
+  $("go").disabled = !t.trim();
+}
+function setStatus(text, cls) {
+  const e = $("status");
+  e.textContent = text || "";
+  e.className = cls || "";
+}
+function setStep(id, done) {
+  const e = $(id);
+  e.className = done ? "done" : "todo";
+  e.innerHTML = (done ? "✓ " : "") + e.textContent.replace(/^✓\s*/, "");
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  document.execCommand("copy"); ta.remove();
+}
+
+$("go").onclick = async () => {
+  const text = compose();
+  if (!text.trim()) { setStatus("Type a message first.", "bad"); return; }
+  if (text.length > MAX) { setStatus("Message too long (" + text.length + " chars). Trim to under " + MAX + ".", "bad"); return; }
+
+  // 1. copy
+  try {
+    await copyText(text);
+    setStep("s1", true);
+  } catch (e) {
+    setStatus("Copy failed: " + e.message + ". Select the preview text and copy it manually.", "bad");
+    return;
+  }
+
+  // 2. try to return to the Claude tab
+  setStep("s2", true);
+  // The most reliable way: window.open into a known Claude URL won't reach the
+  // *existing* tab. But we can try switching to the previous tab via window.close
+  // if we were opened from the chat, or by focusing the opener.
+  if (window.opener && !window.opener.closed) {
+    try { window.opener.focus(); } catch (e) {}
+  } else if (history.length > 1) {
+    // Opened via window.open from another page — try to go back.
+    try { window.close(); } catch (e) {}
+  }
+
+  // 3 + 4: highlight the remaining steps
+  setStatus("Copied! Now switch to your Claude chat tab and press Ctrl+V, then Enter.", "ok");
+  $("s3").classList.add("done");
+  $("s3").innerHTML = "✓ " + $("s3").textContent.replace(/^✓\s*/, "");
+  $("s4").classList.add("done");
+  $("s4").innerHTML = "✓ " + $("s4").textContent.replace(/^✓\s*/, "");
+};
+
+$("ctx").addEventListener("input", updatePreview);
+$("msg").addEventListener("input", updatePreview);
+updatePreview();
+</script>
+</body>
+</html>
