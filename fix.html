@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sparkwild — Fix</title>
+<style>
+body{margin:0;background:#0c0a1d;color:#f4f1ff;font:500 15px/1.4 monospace}
+#bar{padding:8px;border-bottom:2px solid #1c1840;display:flex;gap:8px;align-items:center}
+#bar b{color:#52e0c4}#s{color:#ffe45c;flex:1}
+iframe{width:100vw;height:calc(100vh - 46px);border:0;display:block;background:#0c0a1d}
+button{font:inherit;background:#1c1840;color:#f4f1ff;border:2px solid #8d86c4;padding:6px 12px;cursor:pointer}
+button:hover{border-color:#ffe45c}
+</style>
+</head>
+<body>
+<div id="bar"><b>Sparkwild fix</b><span id="s">loading binge.html…</span><button id="r">Reload</button></div>
+<iframe id="f" allow="microphone; autoplay; clipboard-write"></iframe>
+<script>
+(async function(){
+  const f=document.getElementById("f"),s=document.getElementById("s");
+  try{
+    const r=await fetch("binge.html?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok)throw Error("binge.html HTTP "+r.status);
+    let html=await r.text(),fixes=[];
+    if(/const disc=\(col,a,b,r\)=>/.test(html)){html=html.replace(/const disc=\(col,a,b,r\)=>/g,"const pDisc=(col,a,b,r)=>{").replace(/\bdisc\(/g,"pDisc(");fixes.push("disc");}
+    if(html.includes('"chat/"+id]')){html=html.replace(/"chat\/"\+id\]/g,'["chat/"+id]');fixes.push("sendChat");}
+    if(html.includes("guest:!session")){html=html.replace(/guest:!session/g,"isGuest:!session");fixes.push("isGuest");}
+    html=html.replace(/location\.href="index\.html\?v="/g,'location.href="binge.html?v="');
+    // standing position: feet touch GROUND (sprite bottom = py + 24*z)
+    html=html.replace(/person\(sx\+lunge,GROUND-12-lift-hop,1,G\.look,facing,G\.eq,S\(\)\.px%2\)/g,"person(sx+lunge,GROUND-24-lift-hop,1,G.look,facing,G.eq,S().px%2)");
+    html=html.replace(/person\(na,GROUND-12,1,st\.npc\.look,s\.px<st\.npc\.x\?-1:1\)/g,"person(na,GROUND-24,1,st.npc.look,s.px<st.npc.x?-1:1)");
+    html=html.replace(/person\(a,GROUND-12,1,o,1,og,o\.x%2\)/g,"person(a,GROUND-24,1,o,1,og,o.x%2)");
+    html=html.replace(/person\(84,64,3,G\.look,1,G\.eq\)/g,"person(84,76,3,G.look,1,G.eq)");
+    // eyes: remove offset bug and align to face rows (y+7..8)
+    html=html.replace(/for\(const ex of \[3,5\.5\]\)\{rect\("#ffffff",px\+ex\*z,py\+4\*z,1\.5\*z,1\.5\*z\);rect\("#2b2f77",px\+ex\*z,py\+4\*z,z,z\);rect\("#ffffff",px\+ex\*z,py\+4\*z,z\/2,z\/2\);rect\("#5a3825",px\+ex\*z,py\+3\.5\*z,1\.5\*z,z\/2\)\}/g,
+      'for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+6.5*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+6.5*z,z,z);rect("#ffffff",px+ex*z,py+6.5*z,z/2,z/2);rect("#5a3825",px+ex*z,py+6*z,1.5*z,z/2)}');
+    html=html.replace(/if\(kind\("face"\)\)\{const g=col\("face"\);for\(const ex of \[2\.8,5\.3\]\)\{rect\(g,px\+ex\*z,py\+3\.8\*z,1\.9\*z,\.4\*z\);rect\(g,px\+ex\*z,py\+5\.5\*z,1\.9\*z,\.4\*z\);rect\(g,px\+ex\*z,py\+3\.8\*z,\.4\*z,2\*z\);rect\(g,px\+\(ex\+1\.5\)\*z,py\+3\.8\*z,\.4\*z,2\*z\)\}rect\(g,px\+4\.7\*z,py\+4\.6\*z,\.8\*z,\.4\*z\)\}/g,
+      'if(kind("face")){const g=col("face");for(const ex of [2.8,5.3]){rect(g,px+ex*z,py+6.3*z,1.9*z,.4*z);rect(g,px+ex*z,py+7.9*z,1.9*z,.4*z);rect(g,px+ex*z,py+6.3*z,.4*z,1.8*z);rect(g,px+(ex+1.5)*z,py+6.3*z,.4*z,1.8*z)}rect(g,px+4.7*z,py+7.2*z,.8*z,.4*z)}');
+    fixes.push("stance","eyes");
+    f.srcdoc=html;
+    s.textContent="patched: "+fixes.join(", ")+" · binge.html loaded";
+  }catch(e){s.textContent="error: "+e.message;}
+})();
+document.getElementById("r").onclick=()=>location.reload();
+</script>
+</body>
+</html>
