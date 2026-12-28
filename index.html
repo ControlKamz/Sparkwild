@@ -180,7 +180,7 @@ const alive=()=>(stage(),mobs.filter(m=>!S().dead.includes(m.i)));
 const nearMob=()=>alive().find(m=>Math.abs(m.x-S().px)<=(m.boss?4:2));
 const nearNpc=()=>Math.abs(stage().npc.x-S().px)<=3;
 const nearChest=()=>!S().chest&&Math.abs(stage().chest.x-S().px)<=2;
-function enterStage(n){const s=S();s.stage=n;s.best=Math.max(s.best,n);s.px=4;s.dead=[];s.chest=false;s.read=false;cache.key="";closeTalk();G.hp=maxHp();save();if(mode=="play"&&!inDun()&&n==GATE_LV)playButtons()}
+function enterStage(n){const s=S();s.stage=n;s.best=Math.max(s.best,n);s.px=4;s.dead=[];s.chest=false;s.read=false;cache.key="";closeTalk();G.hp=maxHp();save();if(mode=="play")playButtons()}
 
 let facing=1,jumpAt=-1e9,swingAt=-1e9;
 function step(dx){if(mode!="play"||duel.state=="fight")return;const s=S(),next=s.px+dx;facing=dx;
@@ -727,11 +727,13 @@ if(next=="win"){tune([523,659,784,1047,784,1047,1319]);say("YOU WIN! Congratulat
 ui.replaceChildren(row(note("Achievement unlocked: 1000-Stage Completer. Level "+level()+", "+G.kills+" monsters beaten, "+G.chests+" chests opened, "+G.wins+" duel wins.")),row(button("Back to camp",()=>go("camp"))))}
 hud()}
 function playButtons(){const open=G.main.best>=GATE_LV;
+const previous=button("Previous stage",()=>{const s=S();if(s.stage<=1||duel.state)return;enterStage(s.stage-1);say((inDun()?"Dungeon stage ":"Stage ")+S().stage+": "+region()[0]+". Progress saved.",520)});
+previous.disabled=S().stage<=1||!!duel.state;
 const d=button(inDun()?"Leave dungeon":open?"Enter dungeon":"Dungeon (stage 50)",()=>{G.in=inDun()?"main":"dun";cache.key="";closeTalk();duelEnd();G.hp=maxHp();save();$("inv").hidden=true;playButtons();hud();send(true);
 say(inDun()?"Crystal Dungeon, stage "+S().stage+". Leave whenever you like.":"Back on the road at stage "+S().stage+".",520)});
 d.disabled=!open&&!inDun();
 $("ui").replaceChildren(row(holdButton("◀",-1,"Left"),button("Jump",jump),button("Attack ("+keyLabel(keybinds.attack)+")",attack),holdButton("▶",1,"Right")),
-row(button("Talk ("+keyLabel(keybinds.talk)+")",talk),button("Close ("+keyLabel(keybinds.close)+")",quit),button("Bag ("+keyLabel(keybinds.bag)+")",tKey),button("Arena ("+keyLabel(keybinds.arena)+")",duelKey)),row(d,button("Camp",()=>go("camp")),soundBtn(),button("Settings",openSettings)))}
+row(button("Talk ("+keyLabel(keybinds.talk)+")",talk),button("Close ("+keyLabel(keybinds.close)+")",quit),button("Bag ("+keyLabel(keybinds.bag)+")",tKey),button("Arena ("+keyLabel(keybinds.arena)+")",duelKey)),row(previous,d,button("Camp",()=>go("camp")),soundBtn(),button("Settings",openSettings)))}
 
 // ---- drawing ----
 const rect=(c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
