@@ -146,7 +146,6 @@ function saveKeys(){try{localStorage["sw_keys"]=JSON.stringify(keybinds)}catch(e
 const keyLabel=k=>k===" "?"Space":k=="arrowleft"?"←":k=="arrowright"?"→":k=="arrowup"?"↑":k=="arrowdown"?"↓":k.length==1?k.toUpperCase():k[0].toUpperCase()+k.slice(1);
 const actionFor=k=>Object.keys(keybinds).find(a=>keybinds[a]===k)||"";
 
-// ---- mobile settings ----
 const DEFAULT_MOBILE={bigButtons:false,haptics:true,tapToTalk:false,sensitivity:50};
 let mobileOpts=Object.assign({},DEFAULT_MOBILE);
 try{const m=JSON.parse(localStorage["sw_mobile"]||"null");if(m&&typeof m=="object")mobileOpts=Object.assign(mobileOpts,m)}catch(e){}
@@ -317,7 +316,6 @@ const scrap=button("Scrap one (+"+(t+1)*2+" gears)",()=>{G.inv[k]--;if(!G.inv[k]
 d.append(up,fuse,scrap)}
 return d}
 
-// ---- accounts ----
 let session=null;
 async function api(url,body,form){const r=await fetch(url,{method:"POST",headers:{"Content-Type":form?"application/x-www-form-urlencoded":"application/json"},body:form?new URLSearchParams(body):JSON.stringify(body)});
 const d=await r.json();if(!r.ok)throw Error((d.error&&d.error.message)||"Request failed");return d}
@@ -345,7 +343,6 @@ if(r.ok)G.rev=rev;else if(r.status==401){const d=await fetchSave();if(d){merge(d
 catch(e){dirty=true}saving=false}
 async function logout(){await sync();leave();session=null;setCookie("sw_login","",0);go("menu")}
 
-// ---- world, chat, duels ----
 let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false;
 const db=(path,q="")=>FIREBASE.databaseURL.replace(/\/+$/,"")+"/"+path+".json"+q;
 const now2=()=>Date.now()+clock;
@@ -354,7 +351,7 @@ const here=()=>others().filter(([,o])=>o.track==G.in&&o.stage==S().stage);
 const duel={state:"",vs:"",qt:0,match:"",mine:0,theirs:0,last:0,poll:0};
 async function send(force){if(!ONLINE||mode!="play")return;
   const tok=session?await idToken():null;
-  const me={name:myName(),x:S().px,track:G.in,stage:S().stage,p:G.look.p,b:G.look.b,s:G.look.s,lv:level(),champ:G.champion,q:!!duel.state,vs:duel.vs,qt:duel.qt,g:SLOTS.map(sl=>G.eq[sl]).filter(Boolean).join(","),talk:voice.talking,guest:!session,owner:isOwner()},key=JSON.stringify(me);
+  const me={name:myName(),x:S().px,track:G.in,stage:S().stage,p:G.look.p,b:G.look.b,s:G.look.s,lv:level(),champ:G.champion,q:!!duel.state,vs:duel.vs,qt:duel.qt,g:SLOTS.map(sl=>G.eq[sl]).filter(Boolean).join(","),talk:voice.talking,isGuest:!session,owner:isOwner()},key=JSON.stringify(me);
   if(!force&&key==lastSent&&Date.now()-lastAt<5000)return;lastSent=key;lastAt=Date.now();
   try{
     const url=db("players/"+myUid())+(tok?"?auth="+encodeURIComponent(tok):"");
@@ -385,7 +382,8 @@ const t={".sv":"timestamp"},id=now2().toString(36)+Math.random().toString(36).sl
 try{
   const tok=session?await idToken():null;
   const url=db("")+(tok?"?auth="+encodeURIComponent(tok):"");
-  const body={"chat/"+id]:{uid:myUid(),name:myName(),text,t,guest:!session,owner:isOwner()}};
+  const body={};
+  body["chat/"+id]={uid:myUid(),name:myName(),text,t,isGuest:!session,owner:isOwner()};
   if(tok)body["chatAt/"+myUid()]=t;
   const r=await fetch(url,{method:"PATCH",body:JSON.stringify(body)});
   if(!r.ok)throw 0;$("say").value=""}catch(e){say("The message did not send.",300)}}
@@ -395,7 +393,7 @@ function duelEnd(){Object.assign(duel,{state:"",vs:"",qt:0,match:"",mine:0,their
 function duelKey(){if(mode!="play")return;
 if(duel.state){duelEnd();say("You left the arena queue.");send(true);return}
 duel.state="queue";duel.qt=Math.round(now2());$("inv").hidden=true;say("Looking for an opponent... press "+keyLabel(keybinds.arena)+" again to stop.");send(true)}
-async function hitWrite(n){const tok=session?await idToken():null;const url=db("duels/"+duel.match+"/"+myUid())+(tok?"?auth="+encodeURIComponent(tok):"");const r=await fetch(url,{method:"PUT",body:JSON.stringify({hits:n,t:{".sv":"timestamp"}})});return r.ok}
+async function hitWrite(n){const tok=session?await idToken():null;const url=db("duels/"+duel.match+"/"+myUid())+(tok?"?auth="+encodeURIComponent(tok):"");const r=await fetch(url,{method:"PUT",body:JSON.stringify({hits:n,t:{".sv":"timestamp"},isGuest:!session})});return r.ok}
 async function duelTick(){if(!duel.state||duel.state=="over")return;
 const me=myUid(),all=Object.fromEntries(others());
 if(duel.state=="queue"){const o=all[duel.vs];
@@ -418,7 +416,6 @@ function finish(text,won){duel.state="over";if(won){G.wins++;G.xp+=500;save();tu
 async function duelHit(){if(duel.state!="fight"||performance.now()-duel.last<700)return;duel.last=performance.now();startSwing();haptic(20);
 if(await hitWrite(duel.mine+1).catch(()=>false))duel.mine++;hud()}
 
-// ---- voice ----
 const voice={enabled:false,talking:false,stream:null,peers:{},range:20,fail:false};
 async function voiceInit(){
   if(voice.stream)return true;
@@ -465,7 +462,6 @@ async function voiceTick(){
   for(const [id,o] of near){const p=voice.peers[id];if(!p||!p.audio)continue;const dist=Math.abs(o.x-S().px);p.audio.volume=Math.max(0,Math.min(1,1-dist/voice.range))}
 }
 
-// ---- trades ----
 const trade={state:"",peer:"",incoming:"",tradeId:"",poll:0};
 function tradeEnd(){trade.state="";trade.peer="";trade.incoming="";trade.tradeId=""}
 function tradeKey(){
@@ -485,7 +481,7 @@ async function tradeSend(){
   const url=db("trades/"+id)+(tok?"?auth="+encodeURIComponent(tok):"");
   await fetch(url,{method:"PUT",body:JSON.stringify({
     from:myUid(),fromName:myName(),to:trade.peer,offer:picked,request:"",
-    status:"open",at:{".sv":"timestamp"},guest:!session
+    status:"open",at:{".sv":"timestamp"},isGuest:!session
   })}).catch(()=>{});
   trade.state="sent";trade.tradeId=id;
   say("Trade offer sent. Waiting for response…",300);
@@ -525,8 +521,6 @@ async function tradeTick(){
   }
 }
 
-// ---- change requests (mailto + Firebase) ----
-const req={pending:0,lastPoll:0};
 function openRequests(){
   const box=$("deeplink");
   const form=el("div","letter");
@@ -608,7 +602,6 @@ function openRequests(){
 }
 function field(type,placeholder,value=""){const i=document.createElement("input");i.type=type;i.placeholder=placeholder;i.value=value;i.setAttribute("aria-label",placeholder);return i}
 
-// ---- write prompt ----
 function openWritePrompt(){
   const box=$("wpi");
   const form=el("div","letter");
@@ -635,7 +628,6 @@ function openWritePrompt(){
   box.hidden=false;
 }
 
-// ---- HUD ----
 function ownerBadge(){
   const svg='<svg class="owner-badge" viewBox="0 0 24 24" aria-label="Game owner"><title>Game owner</title><circle cx="12" cy="12" r="12" fill="#4f9dff"/><path fill="#ffffff" d="M7 17l-1 1 1 1 1-1 4-4 1 1-1 1 1 1 1-1 3-3-3-3-1 1 1 1-1 1-4-4 1-1-1-1-3 3 1 1-1 1-1-1-1 1 1 1-1 1z"/></svg>';
   return svg;
@@ -657,7 +649,6 @@ const row=(...c)=>{const d=document.createElement("div");d.className="row";d.app
 const note=t=>{const s=document.createElement("small");s.textContent=t;return s};
 const soundBtn=()=>{const b=button("Sound: "+(sound?"on":"off"),()=>{sound=!sound;b.textContent="Sound: "+(sound?"on":"off");tone(660,.1)});return b};
 
-// ---- settings ----
 let listenFor=null;
 function openSettings(){drawSettings();$("settings").hidden=false}
 function closeSettings(){listenFor=null;$("settings").hidden=true}
@@ -674,7 +665,6 @@ function drawSettings(){
     kb.className="kb";
     grid.append(label,kb);
   }
-  // mobile section
   const mhead=el("h2","","Mobile");
   const mrow=(labelText,inputEl)=>{const d=el("div","mobileopt",el("span","",labelText),inputEl);return d};
   const chk=(v,fn)=>{const c=document.createElement("input");c.type="checkbox";c.checked=v;c.onchange=()=>{fn(c.checked);saveMobile()};return c};
@@ -739,7 +729,6 @@ d.disabled=!open&&!inDun();
 $("ui").replaceChildren(row(holdButton("◀",-1,"Left"),mk("Jump",jump),mk("Attack ("+keyLabel(keybinds.attack)+")",attack),holdButton("▶",1,"Right")),
 row(mk("Talk ("+keyLabel(keybinds.talk)+")",talk),mk("Close ("+keyLabel(keybinds.close)+")",quit),mk("Bag ("+keyLabel(keybinds.bag)+")",tKey),mk("Arena ("+keyLabel(keybinds.arena)+")",duelKey)),row(d,mk("Prev stage",prevStage,"Previous stage"),mk("Camp",()=>go("camp")),soundBtn(),mk("Settings",openSettings)))}
 
-// ---- drawing ----
 const rect=(c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
 let mouse=null;
 function aim(e){const b=cv.getBoundingClientRect();mouse=[(e.clientX-b.left)/b.width*200,(e.clientY-b.top)/b.height*140]}
@@ -776,7 +765,6 @@ if(kind("back")=="cape"){const w=col("back");poly("#171430",px+1*z,py+6.8*z,px+9
 if(kind("back")=="pack"){const a=px+(dir>0?-1:8)*z;rect("#171430",a-.5,py+6.5*z,3*z+1,4*z+1);rect(col("back"),a,py+7*z,3*z,3.5*z);rect("#ffd65c",a+z,py+8*z,z,z)}
 const raw=map.join("")+Object.values(c).join("");
 blit(sprite(raw,map,c,true),px,py,z);
-// eyes — fixed to face, no mouse tracking
 for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+4*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+4*z,z,z);rect("#ffffff",px+ex*z,py+4*z,z/2,z/2);rect("#5a3825",px+ex*z,py+3.5*z,1.5*z,z/2)}
 const hc=col("head");
 if(kind("head")=="helm"){rect("#171430",px+1.5*z,py-.5*z,7*z,3.5*z);rect(hc,px+2*z,py,6*z,3*z);rect("#ffffff",px+2.5*z,py+.5*z,2*z,.5*z);rect("#4a4f78",px+2*z,py+2.5*z,6*z,.5*z);rect(hc,px+2*z,py+3*z,z,3*z);rect(hc,px+7*z,py+3*z,z,3*z)}
