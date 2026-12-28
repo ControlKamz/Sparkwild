@@ -227,7 +227,7 @@ function talk(){if(mode!="play")return;if(!nearNpc()){say("Nobody is close enoug
 const n=stage().npc;
 if(S().read&&talking!="ask"){talking="ask";say("You have already read this. Tap "+keyLabel(keybinds.talk)+" to read again, or "+keyLabel(keybinds.close)+" to close.",300);return}
 talking="open";S().read=true;save();say(n.name+": "+n.line,360)}
-function quit(){if(!$("inv").hidden){$("inv").hidden=true;return}if(talking){closeTalk();say("...")}}
+function quit(){if(trade.incoming){tradeAnswer(false);return}if(!$("inv").hidden){$("inv").hidden=true;return}if(talking){closeTalk();say("...")}}
 
 // ---- chests and inventory ----
 function tKey(){if(mode!="play")return;
@@ -304,8 +304,8 @@ const d=await r.json();if(!r.ok)throw Error((d.error&&d.error.message)||"Request
 const auth=(what,body)=>api("https://identitytoolkit.googleapis.com/v1/accounts:"+what+"?key="+FIREBASE.apiKey,body);
 async function idToken(){if(!session)return null;if(Date.now()-session.at<3000000)return session.token;
 const d=await api("https://securetoken.googleapis.com/v1/token?key="+FIREBASE.apiKey,{grant_type:"refresh_token",refresh_token:session.refresh},true);
-session={...session,uid:d.user_id,token:d.id_token,refresh:d.refresh_token,at:Date.now()};setCookie("sw_login",session.refresh,30);return session.token}
-const NICE={EMAIL_EXISTS:"That email already has an account. Log in instead.",INVALID_LOGIN_CREDENTIALS:"Wrong email or password.",INVALID_EMAIL:"That is not a valid email address."};
+session={...session,uid:d.user_id,token:d.id_token,refresh:d.refresh_token,at:Date.now()};if(!session.anonymous)setCookie("sw_login",session.refresh,30);return session.token}
+const NICE={EMAIL_EXISTS:"That email already has an account. Log in instead.",INVALID_LOGIN_CREDENTIALS:"Wrong email or password.",INVALID_EMAIL:"That is not a valid email address.",OPERATION_NOT_ALLOWED:"Guest online play is unavailable. Enable Anonymous sign-in in Firebase Authentication."};
 const fail=e=>say(NICE[e.message]||(e.message.startsWith("WEAK")?"Use a password of at least 6 characters.":"That did not work: "+e.message),300);
 const cleanName=v=>v.replace(/[^A-Za-z0-9 ]/g,"").trim().slice(0,12);
 async function register(email,pass){const d=await auth("signUp",{email,password:pass,returnSecureToken:true});
@@ -340,10 +340,10 @@ if(!force&&key==lastSent&&Date.now()-lastAt<5000)return;lastSent=key;lastAt=Date
 try{const token=await idToken(),r=await fetch(db("players/"+session.uid,"?auth="+token),{method:"PUT",body:JSON.stringify({...me,t:{".sv":"timestamp"}})});
 if(!r.ok)throw 0;clock=(await r.json()).t-Date.now();connected=true;
 if(session.email&&session.email.toLowerCase()==DEV_EMAIL)try{const presence=await fetch(db("devOnline?auth="+token),{method:"PUT",body:JSON.stringify({t:{".sv":"timestamp"}})});if(!presence.ok)throw Error("HTTP "+presence.status)}catch(e){console.error("Dev presence update failed:",e)}}catch(e){connected=false;lastSent=""}hud()}
-function leave(){duelEnd();if(!ONLINE||!session)return;lastSent="";fetch(db("players/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});
+function leave(){duelEnd();voiceTalk(false);voiceStopAll();if(voice.stream){voice.stream.getTracks().forEach(t=>t.stop());voice.stream=null;voice.enabled=false}if(!ONLINE||!session)return;lastSent="";fetch(db("players/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});fetch(db("voice/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});
 if(session.email&&session.email.toLowerCase()==DEV_EMAIL)fetch(db("devOnline?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{})}
 async function pollChangeRequests(){
-if(!session||session.email.toLowerCase()!=DEV_EMAIL||mode!="play"||Date.now()-requestPollAt<5000)return;
+if(!session||!session.email||session.email.toLowerCase()!=DEV_EMAIL||mode!="play"||Date.now()-requestPollAt<5000)return;
 requestPollAt=Date.now();
 try{const r=await fetch(db("requests?auth="+encodeURIComponent(await idToken())));if(!r.ok)throw Error("HTTP "+r.status);
 const all=await r.json()||{};
@@ -378,7 +378,7 @@ $("send").onclick=sendChat;$("say").onkeydown=e=>{if(e.key=="Enter")sendChat();i
 // ---- arena ----
 function duelEnd(){Object.assign(duel,{state:"",vs:"",qt:0,match:"",mine:0,theirs:0,last:0})}
 function duelKey(){if(mode!="play")return;
-if(!session){say("Duels need a verified account on the website.",300);return}
+if(!session||guest){say("Duels need a verified account on the website.",300);return}
 if(duel.state){duelEnd();say("You left the arena queue.");send(true);return}
 duel.state="queue";duel.qt=Math.round(now2());$("inv").hidden=true;say("Looking for an opponent... press "+keyLabel(keybinds.arena)+" again to stop.");send(true)}
 async function hitWrite(n){const r=await fetch(db("duels/"+duel.match+"/"+session.uid,"?auth="+await idToken()),{method:"PUT",body:JSON.stringify({hits:n,t:{".sv":"timestamp"}})});return r.ok}
@@ -420,32 +420,100 @@ function voiceTalk(on){
   send(true);
 }
 function voiceStopAll(){
-  for(const id in voice.peers){const p=voice.peers[id];try{p.pc.close()}catch(e){}if(p.audio)p.audio.remove()}
+  for(const id in voice.peers)voiceClosePeer(id,voice.peers[id]);
   voice.peers={};
 }
 let voicePoll=0;
+const voiceUrl=(path,token)=>db(path,"?auth="+encodeURIComponent(token));
+function voiceClosePeer(id,p){
+  clearInterval(p.answerPoll);
+  try{p.pc.close()}catch(e){}
+  if(p.audio)p.audio.remove();
+  if(!session)return;
+  const me=session.uid,token=session.token;
+  const paths=["voice/"+me+"/ice/"+id,"voice/"+id+"/ice/"+me,"voice/"+id+"/answer/"+me];
+  if(p.initiator)paths.push("voice/"+me+"/offer/"+id);
+  for(const path of paths)fetch(voiceUrl(path,token),{method:"DELETE"}).catch(e=>console.error("Voice signal cleanup failed:",e));
+}
+function newVoicePeer(id,initiator){
+  const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  const p={pc,audio:null,initiator,sid:Date.now().toString(36)+Math.random().toString(36).slice(2),remoteSid:"",offerSent:false,seenIce:new Set()};
+  voice.peers[id]=p;
+  voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));
+  pc.ontrack=e=>{const a=new Audio(e.streams[0]);a.autoplay=true;a.volume=0;document.body.appendChild(a);p.audio=a};
+  pc.onicecandidate=async e=>{
+    if(!e.candidate||voice.peers[id]!==p)return;
+    try{
+      const token=await idToken(),r=await fetch(voiceUrl("voice/"+session.uid+"/ice/"+id,token),{
+        method:"POST",body:JSON.stringify({sid:p.sid,candidate:e.candidate.toJSON()})
+      });
+      if(!r.ok)throw Error("HTTP "+r.status);
+    }catch(err){console.error("Voice candidate send failed:",err)}
+  };
+  return p;
+}
+async function voiceSignalTick(id,p,token){
+  const me=session.uid;
+  if(p.initiator&&!p.offerSent){
+    const offer=await p.pc.createOffer();
+    await p.pc.setLocalDescription(offer);
+    const r=await fetch(voiceUrl("voice/"+me+"/offer/"+id,token),{
+      method:"PUT",body:JSON.stringify({sid:p.sid,type:offer.type,sdp:offer.sdp})
+    });
+    if(!r.ok)throw Error("Offer failed: HTTP "+r.status);
+    p.offerSent=true;
+  }
+  if(p.initiator&&!p.remoteSid){
+    const r=await fetch(voiceUrl("voice/"+id+"/answer/"+me,token));
+    if(!r.ok)throw Error("Answer lookup failed: HTTP "+r.status);
+    const answer=await r.json();
+    if(answer&&answer.offerSid===p.sid&&answer.sid){
+      await p.pc.setRemoteDescription({type:answer.type,sdp:answer.sdp});
+      p.remoteSid=answer.sid;
+    }
+  }else if(!p.initiator){
+    const r=await fetch(voiceUrl("voice/"+id+"/offer/"+me,token));
+    if(!r.ok)throw Error("Offer lookup failed: HTTP "+r.status);
+    const offer=await r.json();
+    if(offer&&offer.sid&&offer.sid!==p.remoteSid){
+      await p.pc.setRemoteDescription({type:offer.type,sdp:offer.sdp});
+      p.remoteSid=offer.sid;
+      const answer=await p.pc.createAnswer();
+      await p.pc.setLocalDescription(answer);
+      const response=await fetch(voiceUrl("voice/"+id+"/answer/"+me,token),{
+        method:"PUT",body:JSON.stringify({sid:p.sid,offerSid:offer.sid,type:answer.type,sdp:answer.sdp})
+      });
+      if(!response.ok)throw Error("Answer failed: HTTP "+response.status);
+    }
+  }
+  if(!p.remoteSid)return;
+  const r=await fetch(voiceUrl("voice/"+id+"/ice/"+me,token));
+  if(!r.ok)throw Error("ICE lookup failed: HTTP "+r.status);
+  const candidates=await r.json()||{};
+  for(const [key,item] of Object.entries(candidates)){
+    if(!item||item.sid!==p.remoteSid||!item.candidate||p.seenIce.has(key))continue;
+    await p.pc.addIceCandidate(item.candidate);
+    p.seenIce.add(key);
+  }
+}
 async function voiceTick(){
   if(!ONLINE||!session||!voice.enabled)return;
   if(Date.now()-voicePoll<1000)return;voicePoll=Date.now();
   const me=session.uid;
+  const token=await idToken();
   const near=here().filter(([id,o])=>Math.abs(o.x-S().px)<=voice.range);
   const nearIds=new Set(near.map(([id])=>id));
-  for(const id in voice.peers){if(!nearIds.has(id)){try{voice.peers[id].pc.close()}catch(e){};if(voice.peers[id].audio)voice.peers[id].audio.remove();delete voice.peers[id]}}
-  await fetch(db("voice/"+me),{method:"PUT",body:JSON.stringify({t:{".sv":"timestamp"},range:voice.range,talking:voice.talking})}).catch(()=>{});
+  for(const id in voice.peers){if(!nearIds.has(id)||voice.peers[id].pc.connectionState==="failed"){voiceClosePeer(id,voice.peers[id]);delete voice.peers[id]}}
+  try{
+    const presence=await fetch(voiceUrl("voice/"+me,token),{method:"PATCH",body:JSON.stringify({t:{".sv":"timestamp"},range:voice.range,talking:voice.talking})});
+    if(!presence.ok)throw Error("HTTP "+presence.status);
+  }catch(e){console.error("Voice presence update failed:",e)}
   for(const [id,o] of near){
-    if(voice.peers[id])continue;
     try{
-      const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-      voice.peers[id]={pc,audio:null};
-      voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));
-      pc.ontrack=e=>{const a=new Audio(e.streams[0]);a.autoplay=true;a.volume=0;document.body.appendChild(a);voice.peers[id].audio=a};
-      pc.onicecandidate=e=>{if(e.candidate)fetch(db("voice/"+me+"/ice/"+id),{method:"POST",body:JSON.stringify(e.candidate)}).catch(()=>{})};
-      const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-      await fetch(db("voice/"+me+"/offer/"+id),{method:"PUT",body:JSON.stringify(offer)}).catch(()=>{});
-      const ansRef=db("voice/"+id+"/answer/"+me);
-      const poll=setInterval(async()=>{const r=await fetch(ansRef).catch(()=>null);if(!r||!r.ok)return;const ans=await r.json();if(!ans)return;clearInterval(poll);try{await pc.setRemoteDescription(ans)}catch(e){}},1000);
-      voice.peers[id].answerPoll=poll;
-    }catch(e){}
+      let p=voice.peers[id];
+      if(!p)p=newVoicePeer(id,me<id);
+      await voiceSignalTick(id,p,token);
+    }catch(e){console.error("Voice connection failed:",e);if(voice.peers[id]){voiceClosePeer(id,voice.peers[id]);delete voice.peers[id]}}
   }
   for(const [id,o] of near){const p=voice.peers[id];if(!p||!p.audio)continue;const dist=Math.abs(o.x-S().px);p.audio.volume=Math.max(0,Math.min(1,1-dist/voice.range))}
 }
@@ -466,36 +534,63 @@ function tradeKey(){
   say("Trade with "+o.name+"? Open bag ("+keyLabel(keybinds.bag)+"), pick an item, then press "+keyLabel(keybinds.trade)+" again to send the offer.",300);
 }
 async function tradeSend(){
-  if(trade.state!=="offer"||!picked){say("Pick an item in your bag first.",300);return}
+  if(trade.state!=="offer"||!picked||(G.inv[picked]||0)<1){say("Pick an item in your bag first.",300);return}
   const id=now2().toString(36)+Math.random().toString(36).slice(2,6);
-  await fetch(db("trades/"+id),{method:"PUT",body:JSON.stringify({
-    from:session.uid,fromName:cleanName(G.name),to:trade.peer,offer:picked,request:"",
-    status:"open",at:{".sv":"timestamp"}
-  })}).catch(()=>{});
-  trade.state="sent";trade.tradeId=id;
-  say("Trade offer sent. Waiting for response…",300);
+  try{
+    const token=await idToken(),r=await fetch(db("trades/"+id,"?auth="+encodeURIComponent(token)),{method:"PUT",body:JSON.stringify({
+      from:session.uid,fromName:cleanName(G.name),to:trade.peer,offer:picked,request:"potion",
+      status:"open",at:{".sv":"timestamp"}
+    })});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    trade.state="sent";trade.tradeId=id;say("Trade offer sent. Waiting for response…",300);
+  }catch(e){say("Trade offer could not be sent: "+e.message,300)}
 }
-function tradeAnswer(accept){
+async function tradeAnswer(accept){
   if(!trade.incoming)return;
-  fetch(db("trades/"+trade.incoming+"/status"),{method:"PUT",body:JSON.stringify(accept?"accepted":"declined")}).catch(()=>{});
-  trade.incoming="";
-  say(accept?"Trade accepted.":"Trade declined.",300);
+  const id=trade.incoming;
+  try{
+    const token=await idToken(),url=db("trades/"+id+"/status","?auth="+encodeURIComponent(token));
+    const check=await fetch(url,{headers:{"X-Firebase-ETag":"true"}});
+    if(!check.ok)throw Error("HTTP "+check.status);
+    const etag=check.headers.get("ETag"),status=await check.json();
+    if(!etag)throw Error("Could not verify that the trade is still open.");
+    if(status!=="open"){trade.incoming="";say("That trade is no longer available.",300);return}
+    let offer=null,payment="potion";
+    if(accept){
+      const request=await fetch(db("trades/"+id,"?auth="+encodeURIComponent(token)));
+      if(!request.ok)throw Error("HTTP "+request.status);
+      offer=await request.json();
+      if(!offer||offer.to!==session.uid||offer.status!=="open"){trade.incoming="";say("That trade is no longer available.",300);return}
+      payment=offer.request||"potion";
+      if((G.inv[payment]||0)<1){say("You need "+itemName(payment)+" to accept this trade.",300);return}
+    }
+    const response=await fetch(url,{method:"PUT",headers:{"If-Match":etag},body:JSON.stringify(accept?"accepted":"declined")});
+    if(response.status===412){trade.incoming="";say("That trade was already answered.",300);return}
+    if(!response.ok)throw Error("HTTP "+response.status);
+    if(accept){
+      G.inv[payment]--;if(!G.inv[payment])delete G.inv[payment];
+      gain(offer.offer);
+      save();
+    }
+    trade.incoming="";say(accept?"Trade accepted.":"Trade declined.",300);
+  }catch(e){say("Trade response failed: "+e.message,300)}
 }
 async function tradeTick(){
   if(!session)return;
   if(Date.now()-trade.poll<1000)return;trade.poll=Date.now();
   if(trade.state==="sent"&&trade.tradeId){
-    const r=await fetch(db("trades/"+trade.tradeId)).catch(()=>null);
+    const r=await fetch(db("trades/"+trade.tradeId,"?auth="+encodeURIComponent(await idToken()))).catch(()=>null);
     if(!r||!r.ok)return;
     const t=await r.json();
     if(t&&t.status==="accepted"){
+      if(!(G.inv[t.offer]||0)){say("Trade accepted, but the offered item is no longer in your bag.",300);tradeEnd();return}
       G.inv[t.offer]=(G.inv[t.offer]||0)-1;if(!G.inv[t.offer])delete G.inv[t.offer];
       gain(t.request||"potion");
       save();say("Trade complete!",520);tradeEnd();
     }else if(t&&t.status==="declined"){say("Trade declined.",300);tradeEnd()}
   }
   if(!trade.incoming){
-    const inbox=await fetch(db("trades")).catch(()=>null);
+    const inbox=await fetch(db("trades","?auth="+encodeURIComponent(await idToken()))).catch(()=>null);
     if(!inbox||!inbox.ok)return;
     const all=await inbox.json();if(!all)return;
     for(const [id,t] of Object.entries(all)){
@@ -593,14 +688,19 @@ const big=(title,text,fn)=>{const b=button(title,fn);b.append(document.createEle
 ui.replaceChildren(big("Play online","One shared world, chat, arena and cloud saves",()=>{net=true;go("login")}),big("Play offline","Just you, saved on this device",()=>{net=false;go("login")}),row(soundBtn(),button("Settings",openSettings)))}
 if(next=="login"){const name=field("text","Player name",getCookie("sw_name"));name.maxLength=12;
 const named=()=>{const v=cleanName(name.value);if(!v||BAD.test(v)){say("Type a friendly player name first.",300);return null}setCookie("sw_name",v);return v};
-const back=button("Back to menu",()=>go("menu")),guestPlay=label=>button(label,()=>{guest=true;G=fresh("Guest");go("camp")});
+const back=button("Back to menu",()=>go("menu")),guestPlay=label=>button(label,()=>{
+const guestName=cleanName(name.value);
+if(guestName&&BAD.test(guestName)){say("Type a friendly player name first.",300);return}
+if(net)auth("signUp",{returnSecureToken:true}).then(d=>{session={uid:d.localId,email:"",token:d.idToken,refresh:d.refreshToken,at:Date.now(),anonymous:true};guest=true;G=fresh(guestName||"Guest");go("camp")}).catch(fail);
+else{session=null;guest=true;G=fresh(guestName||"Guest");go("camp")}
+});
 if(!net){say("Offline mode. Save your progress on this device, or try it as a guest.");
 ui.replaceChildren(row(name,button("Save on this device",()=>{const v=named();if(v){load("local",v);G.name=v;save();go("camp")}})),row(guestPlay("Play as guest"),back,button("Settings",openSettings)))}
 else if(!ONLINE){say("Online mode works on the website once its database is set up. Offline mode works here.",300);ui.replaceChildren(row(back))}
 else{say("Online mode. Log in with a verified email.");listen();
 const email=field("email","Email"),pass=field("password","Password (6+ characters)"),run=fn=>()=>{say("One moment...");fn().catch(fail)};
 ui.replaceChildren(row(name),row(email,pass),row(button("Log in",run(async()=>{const n=named();if(n)await login(email.value,pass.value,n)})),button("Create account",run(()=>register(email.value,pass.value))),button("Forgot password",run(async()=>{await auth("sendOobCode",{requestType:"PASSWORD_RESET",email:email.value});say("Check your email for a reset link.")}))),
-...(getCookie("sw_login")?[row(button("Continue",run(resume)))]:[]),row(guestPlay("Watch as guest"),back,button("Settings",openSettings)),note("Guests are not saved, cannot be seen and cannot chat or duel. This game uses cookies."))}}
+...(getCookie("sw_login")?[row(button("Continue",run(resume)))]:[]),row(guestPlay("Watch as guest"),back,button("Settings",openSettings)),note("Guests are not saved, but online guests can see, trade, chat and voice chat with nearby players."))}}
 if(next=="camp"){say("Your campfire is crackling. Choose your look, then set off.");
 const picks=LOOKS.map(([name,k,c])=>{const label=document.createElement("span"),text=()=>label.textContent=name+" "+(G.look[k]+1)+" of "+c.length;text();
 const arrow=(s,d,w)=>button(s,()=>{G.look[k]=(G.look[k]+d+c.length)%c.length;text();save();tone(700,.08)},w+" "+name.toLowerCase()+" colour");
@@ -932,7 +1032,10 @@ if(ONLINE){let ticking=false,lastSync=0;setInterval(async()=>{
   send();
   if(Date.now()-lastSync>1000){lastSync=Date.now();sync()}
   if(ticking)return;ticking=true;
-  try{await duelTick();await voiceTick();await tradeTick();await pollChangeRequests()}catch(e){}
+  try{await duelTick()}catch(e){console.error("Duel update failed:",e)}
+  try{await voiceTick()}catch(e){console.error("Voice update failed:",e)}
+  try{await tradeTick()}catch(e){console.error("Trade update failed:",e)}
+  await pollChangeRequests();
   ticking=false;
 },250)}
 </script>
