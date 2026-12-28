@@ -19,13 +19,18 @@ button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-se
 button:disabled{opacity:.45}
 button:hover,button:focus-visible,input:focus-visible{border-color:var(--gold);outline:none}
 #ui,#inv,#chat{display:flex;flex-direction:column;gap:8px}
-
 .row{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
 .row>button,.row>input{flex:1;min-width:64px}
 .row>span{flex:2;text-align:center}
 #chat{border:2px solid var(--panel);padding:8px}
 #inv{position:fixed;inset:0;z-index:20;overflow:auto;background:#07060f;border:0;padding:max(12px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));align-items:center}
 #inv h2{margin:0;font-size:24px}
+#settings{position:fixed;inset:0;z-index:25;overflow:auto;background:#07060f;border:0;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;align-items:center;gap:12px}
+#settings h2{margin:0;font-size:24px}
+.keys{display:grid;grid-template-columns:1fr auto;gap:6px 12px;width:100%;max-width:420px;align-items:center}
+.keys button{min-width:64px;padding:6px 10px;font-size:14px}
+.keys .label{font-size:14px;color:var(--dim)}
+.keys .kb{color:var(--gold);font-size:14px}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .tabs .on{border-color:#fff;background:#000}
 .invbody{display:grid;grid-template-columns:230px minmax(0,1fr) 230px;gap:10px;width:100%;max-width:860px;align-items:start}
@@ -64,12 +69,16 @@ small{color:var(--dim)}
 <p id="msg" aria-live="polite"></p>
 <div id="ui"></div>
 <div id="inv" hidden></div>
+<div id="settings" hidden></div>
 <div id="chat" hidden><div id="log"></div><div class="row"><input id="say" maxlength="100" placeholder="Chat (Enter)" aria-label="Chat message"><button id="send" style="flex:0">Send</button></div><small>Never share your real name, school or contacts. Tap a message to mute that player.</small></div>
 </main>
-  <script src="game.js"></script>
 <div id="ver">v1.0</div>
 <script>
-// Firebase project configuration
+// ============================================================
+// Sparkwild — single-file game with voice, trades, auto-reload,
+// and configurable keybinds.
+// ============================================================
+
 const FIREBASE={
   apiKey:"AIzaSyBFvsZ683LGknadk8CA5soqlkb_r95z2GU",
   authDomain:"sparkwild-ac6a0.firebaseapp.com",
@@ -88,9 +97,7 @@ const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
 const LOOKS=[["Hat","p",["#a45cff","#ff5f7a","#5fe08a","#4f8cff","#ffffff"]],["Shirt","b",["#4f8cff","#ff5f7a","#5fe08a","#ffd65c","#a45cff"]],["Skin","s",["#e8ab7a","#f6cfa8","#c68452","#9a5f38","#6b3f27"]]];
 const HERO=["........pppp........","......pppppppp......",".....pppyyyppPP.....","....pppppyppppPP....","..PPPPPPPPPPPPPPPP..",".....hhhhhhhhhh.....","....hhhsssssshhh....","....hssssssssssh....","....hssssssssssh....","....hssssssssssh....","....hsssssssssSh....",".....sssssSSsss.....",".....ssssmmmsss.....","......SSSSSSSS......","....bbbcccccbbbB....","...bbbbbcccbbbbBB...","..bbbbbbbcbbbbbbBB..","..bbBbbbbbbbbbbBbB..","..nnBbbbbbbbbbbBnn..","..nnllllggglllllnn..",".....kkkkkkkkkK.....",".....kkkK..kkkK.....","....ttttT..ttttT....","....TTTTT..TTTTT...."];
 const STRIDE=["....kkkK....kkkK....","...ttttT....ttttT...","...TTTTT....TTTTT..."];
-// name, style of scenery, grass, soil, sky top, sky bottom
 const REGIONS=[["Village Road",0,"#4fc02a","#8a5a32","#4f9df0","#ffd9b0"],["Glow Forest",1,"#2f8a1c","#5a3f2c","#2f7a9d","#a8d8b0"],["Castle Gates",2,"#d94f4f","#b7a58c","#7a6fd0","#ffb08a"],["Sunny Beach",1,"#ffe08a","#d9b36a","#38b6f0","#c8f4ff"],["Snow Hills",0,"#ffffff","#8fa6c4","#7fb4e8","#eaf6ff"],["Desert Market",0,"#e8a44c","#a8703a","#5aa8e0","#ffe6a8"],["Sky Bridge",2,"#ffffff","#9aa0d0","#3f8cff","#d8ecff"],["Gear City",2,"#52e0c4","#6b6f99","#566fc0","#c9d4ff"],["Candy Fields",1,"#ff8fc4","#b5587e","#8fb8ff","#ffd6ec"],["Star Harbor",0,"#4f8cff","#4a4f78","#3a3f9c","#b98ae8"]];
-  // monsters are based on real things
 const MONSTERS=[
 ["Toaster Terror","#c9ccd8",["..b....b..",".bbb..bbb.",".mmmmmmmm.","mwkmmmmwkm","mmmmmmmmmm","mmmkkkkmmm",".mmmmmmmm.","..k....k.."],"#c68452"],
 ["Alarm Clock Beetle","#ff5f7a",["b........b",".b.mmmm.b.","..mwwwwm..",".mwwkwwwm.",".mwwkkkwm.",".mwwwwwwm.","..mmmmmm..",".k..kk..k."],"#ffd65c"],
@@ -115,7 +122,15 @@ const bonus=n=>SLOTS.reduce((sum,sl)=>sum+(G.eq[sl]?stats(G.eq[sl])[n]||0:0),0);
 const randomItem=tier=>{const all=Object.keys(KINDS);return all[Math.floor(Math.random()*all.length)]+"-"+tier};
 const gain=(k,n=1)=>{G.inv[k]=(G.inv[k]||0)+n;if(isGear(k)&&!G.seen.includes(k)&&!G.fresh.includes(k))G.fresh.push(k)};
 
-// ---- saving: cookies, updated after every action ----
+// ---- keybinds ----
+const DEFAULT_KEYS={left:"a",right:"d",jump:" ",attack:"f",talk:"e",close:"q",bag:"t",arena:"p",voice:"c",trade:"r",chat:"enter"};
+let keybinds=Object.assign({},DEFAULT_KEYS);
+try{const s=JSON.parse(localStorage["sw_keys"]||"null");if(s&&typeof s=="object")keybinds=Object.assign(keybinds,s)}catch(e){}
+function saveKeys(){try{localStorage["sw_keys"]=JSON.stringify(keybinds)}catch(e){}}
+const keyLabel=k=>k===" "?"Space":k.length==1?k.toUpperCase():k[0].toUpperCase()+k.slice(1);
+const actionFor=k=>Object.keys(keybinds).find(a=>keybinds[a]===k)||"";
+
+// ---- saving ----
 const track=()=>({stage:1,best:1,px:4,dead:[],chest:false,read:false});
 const fresh=name=>({name,look:{p:0,b:0,s:0},main:track(),dun:track(),in:"main",hp:60,inv:{potion:2,gears:0},eq:{},up:{},seen:[],fresh:[],wins:0,xp:0,kills:0,chests:0,champion:false,rev:0,iv:2,muted:[]});
 let G=fresh(""),slot="",guest=true,mode="menu",net=false,dirty=false,saving=false;
@@ -168,7 +183,7 @@ let facing=1,jumpAt=-1e9,swingAt=-1e9;
 function step(dx){if(mode!="play"||duel.state=="fight")return;const s=S(),next=s.px+dx;facing=dx;
 if(next<1||next>END){tone(90,.05);return}
 const block=alive().find(m=>dx>0&&next>=m.x-1&&s.px<m.x);
-if(block){release();say("A "+block.name+" blocks the road. Press F to attack!",240);return}
+if(block){release();say("A "+block.name+" blocks the road. Press "+keyLabel(keybinds.attack)+" to attack!",240);return}
 s.px=next;tone(110,.04,"triangle",.07);
 if(talking&&!nearNpc())closeTalk();
 if(next>=END)gate();save();hud()}
@@ -205,12 +220,12 @@ else say((crit?"Critical! ":"")+text,340)
 save();hud()}
 function jump(){const now=performance.now();if(mode!="play"||now-jumpAt<450)return;jumpAt=now;tone(520,.12)}
 
-// ---- talking: a message is only repeated if you ask ----
+// ---- talking ----
 let talking=null;
 function closeTalk(){talking=null}
 function talk(){if(mode!="play")return;if(!nearNpc()){say("Nobody is close enough to talk to.",300);return}
 const n=stage().npc;
-if(S().read&&talking!="ask"){talking="ask";say("You have already read this. Tap E to read again, or Q to close.",300);return}
+if(S().read&&talking!="ask"){talking="ask";say("You have already read this. Tap "+keyLabel(keybinds.talk)+" to read again, or "+keyLabel(keybinds.close)+" to close.",300);return}
 talking="open";S().read=true;save();say(n.name+": "+n.line,360)}
 function quit(){if(!$("inv").hidden){$("inv").hidden=true;return}if(talking){closeTalk();say("...")}}
 
@@ -219,13 +234,11 @@ function tKey(){if(mode!="play")return;
 if(nearChest()){openChest();return}
 $("inv").hidden=!$("inv").hidden;if(!$("inv").hidden){release();drawInv()}}
 function openChest(){const c=stage().chest,r=Math.random()/(1+bonus("luck")/300);S().chest=true;G.chests++;G.xp+=25+gearLevel();
-// rarest first: a small roll wins the better prize
 const table=[[[3,.08],[2,.22],[1,.4],[0,.3]],[[4,.13],[3,.27],[2,.35],[1,.25]],[[8,.005],[7,.035],[6,.09],[5,.22],[4,.3],[3,.35]]][c.tier];
 let left=r,rar=table[table.length-1][0];for(const [t,odds] of table){if(left<odds){rar=t;break}left-=odds}
 const k=randomItem(rar),gears=1+Math.floor(Math.random()*(c.tier+1)*2);
 gain(k);gain("gears",gears);tune([523,784,1047]);save();
-say(CHEST[c.tier][0]+": "+itemName(k)+" and "+gears+" gears! Press T to see it.",520);hud()}
-  // small pixel icons, coloured by tier
+say(CHEST[c.tier][0]+": "+itemName(k)+" and "+gears+" gears! Press "+keyLabel(keybinds.bag)+" to see it.",520);hud()}
 const ICONS={sword:["........ww","......wwwt",".....wwwt.","....wwwt..","y..wwwt...",".yywwt....","..yyt.....",".hhyy.....","hh..y....."],
 hammer:["....tttt..","...twwwwt.","....twwwt.",".....hwwt.","....hh.t..","...hh.....","..hh......",".hh.......","hh........"],
 wand:["......y...",".....yyy..","....yytyy.",".....yyy..","....h.y...","...h......","..h.......",".h........","h........."],
@@ -285,7 +298,7 @@ d.append(up,fuse,scrap)}
 return d}
 
 // ---- online: accounts ----
-let session=null; // {uid, token, refresh, at}
+let session=null;
 async function api(url,body,form){const r=await fetch(url,{method:"POST",headers:{"Content-Type":form?"application/x-www-form-urlencoded":"application/json"},body:form?new URLSearchParams(body):JSON.stringify(body)});
 const d=await r.json();if(!r.ok)throw Error((d.error&&d.error.message)||"Request failed");return d}
 const auth=(what,body)=>api("https://identitytoolkit.googleapis.com/v1/accounts:"+what+"?key="+FIREBASE.apiKey,body);
@@ -312,7 +325,7 @@ if(r.ok)G.rev=rev;else if(r.status==401){const d=await fetchSave();if(d){merge(d
 catch(e){dirty=true}saving=false}
 async function logout(){await sync();leave();session=null;setCookie("sw_login","",0);go("menu")}
 
-// ---- online: one shared world, chat and duels ----
+// ---- online: world, chat, duels ----
 let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false;
 const db=(path,q="")=>FIREBASE.databaseURL.replace(/\/+$/,"")+"/"+path+".json"+q;
 const now2=()=>Date.now()+clock;
@@ -347,19 +360,18 @@ try{const r=await fetch(db("","?auth="+await idToken()),{method:"PATCH",body:JSO
 if(!r.ok)throw 0;$("say").value=""}catch(e){say("The message did not send.",300)}}
 $("send").onclick=sendChat;$("say").onkeydown=e=>{if(e.key=="Enter")sendChat();if(e.key=="Escape")cv.focus()};
 
-// Arena: press P to queue. Players are paired by level. Both have 100 health and hit for 10.
-// The database rules only accept one hit every 0.6 seconds, so nobody can hit faster.
+// ---- arena ----
 function duelEnd(){Object.assign(duel,{state:"",vs:"",qt:0,match:"",mine:0,theirs:0,last:0})}
 function duelKey(){if(mode!="play")return;
 if(!session){say("Duels need a verified account on the website.",300);return}
 if(duel.state){duelEnd();say("You left the arena queue.");send(true);return}
-duel.state="queue";duel.qt=Math.round(now2());$("inv").hidden=true;say("Looking for an opponent... press P again to stop.");send(true)}
+duel.state="queue";duel.qt=Math.round(now2());$("inv").hidden=true;say("Looking for an opponent... press "+keyLabel(keybinds.arena)+" again to stop.");send(true)}
 async function hitWrite(n){const r=await fetch(db("duels/"+duel.match+"/"+session.uid,"?auth="+await idToken()),{method:"PUT",body:JSON.stringify({hits:n,t:{".sv":"timestamp"}})});return r.ok}
 async function duelTick(){if(!session||!duel.state||duel.state=="over")return;
 const me=session.uid,all=Object.fromEntries(others());
 if(duel.state=="queue"){const o=all[duel.vs];
 if(o&&o.q&&o.vs==me){duel.state="fight";duel.match=[me+"-"+duel.qt,duel.vs+"-"+o.qt].sort().join("_");release();send(true);
-say("Duel against "+o.name+"! Press F to strike.",520);await hitWrite(0).catch(()=>{});hud();return}
+say("Duel against "+o.name+"! Press "+keyLabel(keybinds.attack)+" to strike.",520);await hitWrite(0).catch(()=>{});hud();return}
 const busy=(id,p)=>p.vs&&p.vs!=me&&all[p.vs]&&all[p.vs].vs==id;
 const pool=Object.entries(all).filter(([id,p])=>p.q&&!busy(id,p)).concat([[me,{lv:level()}]]).sort((a,b)=>a[1].lv-b[1].lv||(a[0]<b[0]?-1:1));
 const i=pool.findIndex(e=>e[0]==me),mate=pool[i^1],vs=mate?mate[0]:"";if(vs!=duel.vs){duel.vs=vs;send(true)}return}
@@ -372,7 +384,140 @@ else if(!all[duel.vs])finish("Your opponent left. The duel is off.",false);hud()
 function finish(text,won){duel.state="over";if(won){G.wins++;G.xp+=500;save();tune([659,784,1047])}say(text,520);setTimeout(()=>{if(duel.state!="over")return;duelEnd();send(true);hud()},3000)}
 async function duelHit(){if(duel.state!="fight"||performance.now()-duel.last<700)return;duel.last=performance.now();startSwing();
 if(await hitWrite(duel.mine+1).catch(()=>false))duel.mine++;hud()}
-  function hud(){let bits=["Sparkwild"];
+
+// ============================================================
+// VOICE CHAT (push-to-talk, proximity volume)
+// ============================================================
+const voice={enabled:false,talking:false,stream:null,peers:{},range:20,fail:false};
+async function voiceInit(){
+  if(voice.stream)return true;
+  try{
+    voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    voice.enabled=true;return true;
+  }catch(e){voice.fail=true;say("Microphone unavailable: "+e.message,300);return false}
+}
+function voiceTalk(on){
+  if(!voice.enabled)return;
+  voice.talking=on;
+  if(voice.stream)voice.stream.getAudioTracks().forEach(t=>{t.enabled=on});
+}
+function voiceStopAll(){
+  for(const id in voice.peers){const p=voice.peers[id];try{p.pc.close()}catch(e){}if(p.audio)p.audio.remove()}
+  voice.peers={};
+}
+let voicePoll=0;
+async function voiceTick(){
+  if(!ONLINE||!session||!voice.enabled)return;
+  if(Date.now()-voicePoll<1000)return;voicePoll=Date.now();
+  const me=session.uid;
+  const near=here().filter(([id,o])=>Math.abs(o.x-S().px)<=voice.range);
+  const nearIds=new Set(near.map(([id])=>id));
+  for(const id in voice.peers){if(!nearIds.has(id)){try{voice.peers[id].pc.close()}catch(e){};if(voice.peers[id].audio)voice.peers[id].audio.remove();delete voice.peers[id]}}
+  await fetch(db("voice/"+me),{method:"PUT",body:JSON.stringify({t:{".sv":"timestamp"},range:voice.range,talking:voice.talking})}).catch(()=>{});
+  for(const [id,o] of near){
+    if(voice.peers[id])continue;
+    try{
+      const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+      voice.peers[id]={pc,audio:null};
+      voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));
+      pc.ontrack=e=>{const a=new Audio(e.streams[0]);a.autoplay=true;a.volume=0;document.body.appendChild(a);voice.peers[id].audio=a};
+      pc.onicecandidate=e=>{if(e.candidate)fetch(db("voice/"+me+"/ice/"+id),{method:"POST",body:JSON.stringify(e.candidate)}).catch(()=>{})};
+      const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+      await fetch(db("voice/"+me+"/offer/"+id),{method:"PUT",body:JSON.stringify(offer)}).catch(()=>{});
+      const ansRef=db("voice/"+id+"/answer/"+me);
+      const poll=setInterval(async()=>{const r=await fetch(ansRef).catch(()=>null);if(!r||!r.ok)return;const ans=await r.json();if(!ans)return;clearInterval(poll);try{await pc.setRemoteDescription(ans)}catch(e){}},1000);
+      voice.peers[id].answerPoll=poll;
+    }catch(e){}
+  }
+  for(const [id,o] of near){const p=voice.peers[id];if(!p||!p.audio)continue;const dist=Math.abs(o.x-S().px);p.audio.volume=Math.max(0,Math.min(1,1-dist/voice.range))}
+}
+
+// ============================================================
+// TRADES
+// ============================================================
+const trade={state:"",peer:"",incoming:"",tradeId:"",poll:0};
+function tradeEnd(){trade.state="";trade.peer="";trade.incoming="";trade.tradeId=""}
+function tradeKey(){
+  if(mode!="play")return;
+  if(trade.incoming){tradeAnswer(true);return}
+  if(trade.state==="offer"){tradeSend();return}
+  if(trade.state){tradeEnd();say("Trade cancelled.");return}
+  const near=here().filter(([id,o])=>Math.abs(o.x-S().px)<=3);
+  if(!near.length){say("Nobody close enough to trade with.",300);return}
+  const [id,o]=near[0];trade.state="offer";trade.peer=id;
+  say("Trade with "+o.name+"? Open bag ("+keyLabel(keybinds.bag)+"), pick an item, then press "+keyLabel(keybinds.trade)+" again to send the offer.",300);
+}
+async function tradeSend(){
+  if(trade.state!=="offer"||!picked){say("Pick an item in your bag first.",300);return}
+  const id=now2().toString(36)+Math.random().toString(36).slice(2,6);
+  await fetch(db("trades/"+id),{method:"PUT",body:JSON.stringify({
+    from:session.uid,fromName:cleanName(G.name),to:trade.peer,offer:picked,request:"",
+    status:"open",at:{".sv":"timestamp"}
+  })}).catch(()=>{});
+  trade.state="sent";trade.tradeId=id;
+  say("Trade offer sent. Waiting for response…",300);
+}
+function tradeAnswer(accept){
+  if(!trade.incoming)return;
+  fetch(db("trades/"+trade.incoming+"/status"),{method:"PUT",body:JSON.stringify(accept?"accepted":"declined")}).catch(()=>{});
+  trade.incoming="";
+  say(accept?"Trade accepted.":"Trade declined.",300);
+}
+async function tradeTick(){
+  if(!session)return;
+  if(Date.now()-trade.poll<1000)return;trade.poll=Date.now();
+  if(trade.state==="sent"&&trade.tradeId){
+    const r=await fetch(db("trades/"+trade.tradeId)).catch(()=>null);
+    if(!r||!r.ok)return;
+    const t=await r.json();
+    if(t&&t.status==="accepted"){
+      G.inv[t.offer]=(G.inv[t.offer]||0)-1;if(!G.inv[t.offer])delete G.inv[t.offer];
+      gain(t.request||"potion");
+      save();say("Trade complete!",520);tradeEnd();
+    }else if(t&&t.status==="declined"){say("Trade declined.",300);tradeEnd()}
+  }
+  if(!trade.incoming){
+    const inbox=await fetch(db("trades")).catch(()=>null);
+    if(!inbox||!inbox.ok)return;
+    const all=await inbox.json();if(!all)return;
+    for(const [id,t] of Object.entries(all)){
+      if(t&&t.status==="open"&&t.to===session.uid){
+        trade.incoming=id;
+        say((t.fromName||"Someone")+" offers "+itemName(t.offer)+". Press "+keyLabel(keybinds.trade)+" to accept, "+keyLabel(keybinds.close)+" to decline.",520);
+        return;
+      }
+    }
+  }
+}
+
+// ============================================================
+// AUTO-RELOAD ON VERSION CHANGE
+// ============================================================
+let __verHash=null;
+async function __checkVer(){
+  try{
+    const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok)return;
+    const d=await r.json();
+    const h=d.hash||d.commit||d.version;
+    if(!h)return;
+    if(__verHash===null){__verHash=h;return}
+    if(h!==__verHash){
+      if(!saving&&duel.state===""){
+        location.href="index.html?v="+encodeURIComponent(h);
+      }else{
+        setTimeout(__checkVer,2000);
+      }
+    }
+  }catch(e){}
+}
+__checkVer();
+setInterval(__checkVer,30000);
+
+// ============================================================
+// HUD, BUTTONS, SETTINGS
+// ============================================================
+function hud(){let bits=["Sparkwild"];
 if(mode=="camp"||mode=="map")bits=[(G.champion?"[1000] ":"")+(guest?"Guest":G.name),"Lv "+level(),"Road "+Math.min(G.main.best,LAST)+"/500","Dungeon "+Math.min(G.dun.best,LAST)+"/500","Duel wins "+G.wins];
 if(mode=="play"){const s=S();bits=[(inDun()?"Dungeon ":"Stage ")+s.stage+": "+region()[0],"Lv "+level(),"HP "+Math.max(0,G.hp)+"/"+maxHp(),"Monsters "+alive().length,!net?"Offline":!session?"Watching":connected?"Online "+(others().length+1):"Connecting..."];
 if(duel.state=="queue")bits.push("In arena queue");if(duel.state=="fight"||duel.state=="over")bits.push("DUEL you "+(100-duel.theirs*10)+" vs "+(100-duel.mine*10))}
@@ -389,34 +534,72 @@ const note=t=>{const s=document.createElement("small");s.textContent=t;return s}
 const soundBtn=()=>{const b=button("Sound: "+(sound?"on":"off"),()=>{sound=!sound;b.textContent="Sound: "+(sound?"on":"off");tone(660,.1)});return b};
 function field(type,placeholder,value=""){const i=document.createElement("input");i.type=type;i.placeholder=placeholder;i.value=value;i.setAttribute("aria-label",placeholder);return i}
 
-function go(next){if(mode=="play"&&next!="play")leave();mode=next;release();closeTalk();$("inv").hidden=true;
+// ---- settings / keybinds panel ----
+let listenFor=null;
+function openSettings(){
+  const box=$("settings");
+  drawSettings();
+  box.hidden=false;
+}
+function closeSettings(){listenFor=null;$("settings").hidden=true}
+function drawSettings(){
+  const box=$("settings");
+  const head=el("h2","","Settings");
+  const hint=el("small","",listenFor?"Press a key for \""+listenFor+"\"… (Esc cancels)":"Click a key to change it. Changes are saved on this device.");
+  const grid=el("div","keys");
+  const order=["left","right","jump","attack","talk","close","bag","arena","voice","trade","chat"];
+  const nice={left:"Move left",right:"Move right",jump:"Jump",attack:"Attack",talk:"Talk / read",close:"Close / decline",bag:"Bag / chest",arena:"Arena",voice:"Voice (push to talk)",trade:"Trade",chat:"Open chat"};
+  for(const act of order){
+    const label=el("span","label",nice[act]||act);
+    const kb=button(keyLabel(keybinds[act]),()=>{listenFor=act;drawSettings()},(nice[act]||act)+" key: "+keyLabel(keybinds[act]));
+    kb.className="kb";
+    grid.append(label,kb);
+  }
+  const reset=button("Reset to defaults",()=>{keybinds=Object.assign({},DEFAULT_KEYS);saveKeys();drawSettings();say("Keybinds reset.",300)});
+  const done=button("Done",()=>{closeSettings();say("Settings closed.")});
+  box.replaceChildren(head,hint,grid,row(reset,done));
+}
+// key capture while in settings
+window.addEventListener("keydown",e=>{
+  if($("settings").hidden)return;
+  if(!listenFor)return;
+  e.preventDefault();
+  if(e.key==="Escape"){listenFor=null;drawSettings();return}
+  const k=e.key===" "?" ":e.key.toLowerCase();
+  // prevent duplicate bindings
+  for(const a in keybinds)if(keybinds[a]===k&&a!==listenFor)keybinds[a]="";
+  keybinds[listenFor]=k;
+  saveKeys();listenFor=null;drawSettings();
+},true);
+
+function go(next){if(mode=="play"&&next!="play")leave();mode=next;release();closeTalk();$("inv").hidden=true;$("settings").hidden=true;
 $("chat").hidden=!(ONLINE&&session&&(next=="play"||next=="camp"));
 const ui=$("ui");
 if(next=="menu"){say("Welcome to Sparkwild! How do you want to play?");
 const big=(title,text,fn)=>{const b=button(title,fn);b.append(document.createElement("br"),note(text));return row(b)};
-ui.replaceChildren(big("Play online","One shared world, chat, arena and cloud saves",()=>{net=true;go("login")}),big("Play offline","Just you, saved on this device",()=>{net=false;go("login")}),row(soundBtn()))}
+ui.replaceChildren(big("Play online","One shared world, chat, arena and cloud saves",()=>{net=true;go("login")}),big("Play offline","Just you, saved on this device",()=>{net=false;go("login")}),row(soundBtn(),button("Settings",openSettings)))}
 if(next=="login"){const name=field("text","Player name",getCookie("sw_name"));name.maxLength=12;
 const named=()=>{const v=cleanName(name.value);if(!v||BAD.test(v)){say("Type a friendly player name first.",300);return null}setCookie("sw_name",v);return v};
 const back=button("Back to menu",()=>go("menu")),guestPlay=label=>button(label,()=>{guest=true;G=fresh("Guest");go("camp")});
 if(!net){say("Offline mode. Save your progress on this device, or try it as a guest.");
-ui.replaceChildren(row(name,button("Save on this device",()=>{const v=named();if(v){load("local",v);G.name=v;save();go("camp")}})),row(guestPlay("Play as guest"),back))}
+ui.replaceChildren(row(name,button("Save on this device",()=>{const v=named();if(v){load("local",v);G.name=v;save();go("camp")}})),row(guestPlay("Play as guest"),back,button("Settings",openSettings)))}
 else if(!ONLINE){say("Online mode works on the website once its database is set up. Offline mode works here.",300);ui.replaceChildren(row(back))}
 else{say("Online mode. Log in with a verified email.");listen();
 const email=field("email","Email"),pass=field("password","Password (6+ characters)"),run=fn=>()=>{say("One moment...");fn().catch(fail)};
 ui.replaceChildren(row(name),row(email,pass),row(button("Log in",run(async()=>{const n=named();if(n)await login(email.value,pass.value,n)})),button("Create account",run(()=>register(email.value,pass.value))),button("Forgot password",run(async()=>{await auth("sendOobCode",{requestType:"PASSWORD_RESET",email:email.value});say("Check your email for a reset link.")}))),
-...(getCookie("sw_login")?[row(button("Continue",run(resume)))]:[]),row(guestPlay("Watch as guest"),back),note("Guests are not saved, cannot be seen and cannot chat or duel. This game uses cookies."))}}
+...(getCookie("sw_login")?[row(button("Continue",run(resume)))]:[]),row(guestPlay("Watch as guest"),back,button("Settings",openSettings)),note("Guests are not saved, cannot be seen and cannot chat or duel. This game uses cookies."))}}
 if(next=="camp"){say("Your campfire is crackling. Choose your look, then set off.");
 const picks=LOOKS.map(([name,k,c])=>{const label=document.createElement("span"),text=()=>label.textContent=name+" "+(G.look[k]+1)+" of "+c.length;text();
 const arrow=(s,d,w)=>button(s,()=>{G.look[k]=(G.look[k]+d+c.length)%c.length;text();save();tone(700,.08)},w+" "+name.toLowerCase()+" colour");
 return row(arrow("◀",-1,"Previous"),label,arrow("▶",1,"Next"))});
-ui.replaceChildren(...picks,row(button("Begin adventure",()=>go("choose")),button("World map",()=>go("map")),button("Inventory",()=>{$("inv").hidden=false;drawInv()})),row(button("Main menu",async()=>{await sync();leave();session=null;go("menu")}),...(session?[button("Log out",logout)]:[]),soundBtn()))}
+ui.replaceChildren(...picks,row(button("Begin adventure",()=>go("choose")),button("World map",()=>go("map")),button("Inventory",()=>{$("inv").hidden=false;drawInv()})),row(button("Main menu",async()=>{await sync();leave();session=null;go("menu")}),...(session?[button("Log out",logout)]:[]),soundBtn(),button("Settings",openSettings)))}
 if(next=="choose"){say("The road is waiting. Stay at camp, or leave?");
 ui.replaceChildren(row(button("Leave camp",()=>go("play")),button("Stay",()=>{go("camp");say("You stay by the warm fire a little longer.")})))}
 if(next=="map"){say("World map: ten lands, 50 stages each. Pick a land you have reached.");G.in="main";
 ui.replaceChildren(...REGIONS.map((r,i)=>{const first=i*50+1,open=G.main.best>=first;
 const b=button((i+1)+". "+r[0]+" ("+first+"-"+(first+49)+")"+(open?"":" locked"),()=>{const to=Math.min(G.main.best,first+49,LAST);if(G.main.stage<first||G.main.stage>first+49)enterStage(to);go("play")});b.disabled=!open;return row(b)}),row(button("Back to camp",()=>go("camp"))))}
 if(next=="play"){stage();G.hp=Math.min(G.hp,maxHp());
-say((inDun()?"Dungeon stage ":"Stage ")+S().stage+". E talk, F attack, T chest or inventory, P arena.");playButtons();send(true)}
+say((inDun()?"Dungeon stage ":"Stage ")+S().stage+". "+keyLabel(keybinds.talk)+" talk, "+keyLabel(keybinds.attack)+" attack, "+keyLabel(keybinds.bag)+" chest or inventory, "+keyLabel(keybinds.arena)+" arena, "+keyLabel(keybinds.voice)+" voice, "+keyLabel(keybinds.trade)+" trade.");playButtons();send(true)}
 if(next=="win"){tune([523,659,784,1047,784,1047,1319]);say("YOU WIN! Congratulations, "+G.name+". You completed all 1,000 stages of Sparkwild v1.0.",520);
 ui.replaceChildren(row(note("Achievement unlocked: 1000-Stage Completer. Level "+level()+", "+G.kills+" monsters beaten, "+G.chests+" chests opened, "+G.wins+" duel wins.")),row(button("Back to camp",()=>go("camp"))))}
 hud()}
@@ -424,8 +607,8 @@ function playButtons(){const open=G.main.best>=GATE_LV;
 const d=button(inDun()?"Leave dungeon":open?"Enter dungeon":"Dungeon (stage 50)",()=>{G.in=inDun()?"main":"dun";cache.key="";closeTalk();duelEnd();G.hp=maxHp();save();$("inv").hidden=true;playButtons();hud();send(true);
 say(inDun()?"Crystal Dungeon, stage "+S().stage+". Leave whenever you like.":"Back on the road at stage "+S().stage+".",520)});
 d.disabled=!open&&!inDun();
-$("ui").replaceChildren(row(holdButton("◀",-1,"Left"),button("Jump",jump),button("Attack (F)",attack),holdButton("▶",1,"Right")),
-row(button("Talk (E)",talk),button("Close (Q)",quit),button("Bag (T)",tKey),button("Arena (P)",duelKey)),row(d,button("Camp",()=>go("camp")),soundBtn()))}
+$("ui").replaceChildren(row(holdButton("◀",-1,"Left"),button("Jump",jump),button("Attack ("+keyLabel(keybinds.attack)+")",attack),holdButton("▶",1,"Right")),
+row(button("Talk ("+keyLabel(keybinds.talk)+")",talk),button("Close ("+keyLabel(keybinds.close)+")",quit),button("Bag ("+keyLabel(keybinds.bag)+")",tKey),button("Arena ("+keyLabel(keybinds.arena)+")",duelKey)),row(d,button("Camp",()=>go("camp")),soundBtn(),button("Settings",openSettings)))}
 
 // ---- drawing ----
 const rect=(c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
@@ -433,11 +616,10 @@ let mouse=null;
 function aim(e){const b=cv.getBoundingClientRect();mouse=[(e.clientX-b.left)/b.width*200,(e.clientY-b.top)/b.height*140]}
 cv.addEventListener("pointermove",aim);cv.addEventListener("pointerdown",aim);
 for(const ev of ["pointerleave","pointercancel"])cv.addEventListener(ev,()=>mouse=null);
-// sprites are doubled in detail, lit from the top left, outlined and cached
 const cache2={};
 function sprite(key,map,colors,fine){if(cache2[key])return cache2[key];
 const h=map.length,w=map[0].length,at=(i,j)=>i>=0&&j>=0&&i<w&&j<h&&colors[map[j][i]]?map[j][i]:"",big=[];
-if(!fine)for(let j=0;j<h;j++)for(let i=0;i<w;i++){const P=at(i,j),A=at(i,j-1),B=at(i+1,j),C=at(i-1,j),D=at(i,j+1); // smooth the steps
+if(!fine)for(let j=0;j<h;j++)for(let i=0;i<w;i++){const P=at(i,j),A=at(i,j-1),B=at(i+1,j),C=at(i-1,j),D=at(i,j+1);
 big[j*2]=big[j*2]||[];big[j*2+1]=big[j*2+1]||[];
 big[j*2][i*2]=C==A&&C!=D&&A!=B?A:P;big[j*2][i*2+1]=A==B&&A!=C&&B!=D?B:P;
 big[j*2+1][i*2]=D==C&&D!=B&&C!=A?C:P;big[j*2+1][i*2+1]=B==D&&B!=A&&D!=C?D:P}
@@ -458,7 +640,6 @@ if(kind("back")=="cape"){const w=col("back");poly("#171430",px+1*z,py+6.8*z,px+9
 if(kind("back")=="pack"){const a=px+(dir>0?-1:8)*z;rect("#171430",a-.5,py+6.5*z,3*z+1,4*z+1);rect(col("back"),a,py+7*z,3*z,3.5*z);rect("#ffd65c",a+z,py+8*z,z,z)}
 const raw=map.join("")+Object.values(c).join("");
 blit(sprite(raw,map,c,true),px,py,z);
-// eyes follow the pointer
 const ok=v=>Math.max(0,Math.min(1,v)),dx=mouse?mouse[0]-(px+5*z):dir*9,dy=mouse?mouse[1]-(py+5*z):0;
 const ox=Math.round(ok(.5+dx/30)*z)/2,oy=Math.round(ok(.5+dy/30)*z)/2;
 for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+4*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z+ox,py+4*z+oy,z,z);rect("#ffffff",px+ex*z+ox,py+4*z+oy,z/2,z/2);rect("#5a3825",px+ex*z,py+3.5*z,1.5*z,z/2)}
@@ -508,10 +689,8 @@ const poly=(col,...pts)=>{x.fillStyle=col;x.beginPath();x.moveTo(pts[0],pts[1]);
 function castle(cx,base){const tw=(a,tall,w)=>{rect("#171430",a-.5,base-tall,w+1,tall);for(let r=0;r*4<tall;r++)for(let k=-(r%2)*3;k<w;k+=6){const l=Math.max(0,k);rect((k+r)%4?"#e6e8f5":"#cfd2ea",a+l,base-tall+r*4,Math.min(k+5.5,w)-l,Math.min(3.5,tall-r*4))}
 rect("rgba(30,20,80,.2)",a+w-3,base-tall,3,tall);x.fillStyle="#d94f4f";x.beginPath();x.moveTo(a-2.5,base-tall);x.lineTo(a+w/2,base-tall-12);x.lineTo(a+w+2.5,base-tall);x.fill();rect("#4a4f78",a+w/2-1.5,base-tall+5,3,6);rect("#ffe45c",a+w/2-.5,base-tall+7,1,3)};
 glow(cx,base-12,44,"rgba(255,228,92,.45)");tw(cx-21,24,42);for(let k=-20;k<20;k+=7)rect("#e6e8f5",cx+k,base-28,4,4);tw(cx-30,32,12);tw(cx+19,32,12);tw(cx-7,36,14);rect("#171430",cx-7.5,base-16,15,16);rect("#8a5a32",cx-6,base-15,12,15);rect("#6b3f27",cx-.5,base-15,1,15)}
-  // ---- backgrounds: crisp pixel layers, painted once per land and scrolled at different speeds ----
 const BW=800,BH=200,layers={};
 function mix(a,b,k){const n=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),A=n(a),B=n(b);return"#"+A.map((v,i)=>Math.round(v+(B[i]-v)*k).toString(16).padStart(2,"0")).join("")}
-// sky top, sky bottom, far range, middle range, near hills, feature
 const SKIES=[["#3f8fe8","#ffe2b8","#8f9fd0","#6fae7a","#4a9455","village"],["#1f5f86","#c4efc0","#5f93a8","#2f7560","#1f5a46","pines"],["#6a5fc8","#ffc09a","#9a82bc","#7d6a9e","#5c5486","keep"],
 ["#1fa0ee","#dcfaff","#8fd0e8","#2f9fd0","#e8cf8a","sea"],["#6aa8e8","#f4fbff","#a9bfe0","#cfe0f4","#eef6ff","snow"],["#4a9ae0","#ffeab0","#d8a06a","#e0ae60","#c98e48","dunes"],
 ["#2b74f0","#e8f4ff","#9fc0f4","#c6dcfa","#ffffff","isles"],["#3c4f9c","#d2c4f0","#8286b8","#5c6498","#434a78","city"],["#7fa8ff","#ffe0f0","#c9a8e8","#f0a0c8","#e070a8","candy"],["#141848","#c88ad8","#4a4a90","#33387a","#262a5e","harbor"],["#140f3c","#6a5ac0","#2c2470","#221b5a","#181244","cave"]];
@@ -521,16 +700,13 @@ let g;const on=i=>g=L[i].getContext("2d"),f=(col,a,b,w,h)=>{g.fillStyle=col;g.fi
 const wrap=(col,a,b,w,h)=>{a=((a%BW)+BW)%BW;f(col,a,b,w,h);if(a+w>BW)f(col,a-BW,b,w,h)};
 const disc=(col,a,b,r)=>{for(let y=-r;y<=r;y+=2){const w=Math.round(Math.sqrt(r*r-y*y))*2;wrap(col,a-w/2,b+y,w,2)}};
 const tri=(a,p,o=0)=>Math.abs(((a+o)%p)/p*2-1),wave=(a,k,o=0)=>Math.sin(a/BW*6.2832*k+o);
-// a range of land: the height function must repeat every 800 pixels
 const range=(height,col,light,cap)=>{let last=height(BW-2);for(let a=0;a<BW;a+=2){const h=Math.round(height(a)/2)*2,y=BH-h,rising=h>=last;
 f(col,a,y,2,h);f(rising?light:mix(col,"#1a1040",.22),a,y,2,rising?6:10);
 if(cap&&h>cap){const d=(h-cap)*.7+((a/2)%3)*2;f(rising?"#ffffff":"#cfd8f4",a,y,2,d)}
 for(let k=14;k<h;k+=10)if(rnd(a,k)>.86)f(rnd(k,a)>.5?light:mix(col,"#1a1040",.18),a,y+k,4,2);last=h}};
-// sky in bands with a dithered edge between each
 on(0);const bands=14;for(let i=0;i<bands;i++){const c=mix(top,bottom,i/(bands-1)),y=i*(BH/bands);f(c,0,y,BW,BH/bands+1);
 if(i)for(let a=0;a<BW;a+=4){f(c,a+((i%2)*2),y-2,2,2);if(a%8==0)f(c,a+2,y-6,2,2)}}
 if(land==9||land==10)for(let i=0;i<150;i++){const a=rnd(i,1)*BW,b=rnd(i,2)*130;f(i%9?"rgba(255,255,255,.7)":"#ffe45c",a,b,2,2);if(i%13==0){f("#ffffff",a-2,b,6,2);f("#ffffff",a,b-2,2,6)}}
-// far range
 on(1);
 if(kind=="cave"){range(a=>60+50*tri(a,160)+20*tri(a,100,30),farC,mix(farC,"#ffffff",.15));
 for(let a=0;a<BW;a+=2){const h=20+44*(1-tri(a,80,11))+14*wave(a,13);f(farC,a,0,2,h);f(mix(farC,"#ffffff",.12),a,h-4,2,4)}}
@@ -538,7 +714,6 @@ else if(kind=="sea"){for(let i=0;i<3;i++){const c=90+i*270;for(let a=-60;a<60;a+
 else if(kind=="dunes"){range(a=>52+24*wave(a,2)+10*wave(a,5,1),farC,mix(farC,"#ffffff",.3));for(const c of [150,520]){for(let y=0;y<60;y+=2){wrap("#c8884c",c-y,BH-132+y,y*2+2,2);wrap("#e8b472",c-y,BH-132+y,y+1,2)}}}
 else range(a=>44+66*(1-tri(a,200))*(.75+.25*wave(a,1))+26*(1-tri(a,80,25))+6*wave(a,11),farC,mix(farC,"#ffffff",.28),kind=="keep"||kind=="candy"||kind=="city"?0:104);
 if(kind!="cave"){for(let y=150;y<200;y+=4)f("rgba(255,255,255,"+((y-150)/200+.04).toFixed(2)+")",0,y,BW,4)}
-// middle: the thing that makes each land different
 on(2);const mid=a=>42+16*wave(a,3,land)+8*wave(a,7,2);
 const pine=(a,base,h,col,snow)=>{for(let y=0;y<h;y+=4){const w=4+Math.round((y%16+y*.35)/2)*2;wrap(col,a-w/2,base-h+y,w,4);wrap(mix(col,"#ffffff",.16),a-w/2,base-h+y,w/2,2);if(snow&&y%16<6)wrap("#ffffff",a-w/2,base-h+y,w*.7,2)}wrap("#4a3220",a-2,base-4,4,8)};
 if(kind=="sea"){f(midC,0,142,BW,58);for(let y=146;y<200;y+=6)for(let a=0;a<BW;a+=24)wrap(mix(midC,"#ffffff",.3),a+rnd(a,y)*16,y,6+rnd(y,a)*10,2);
@@ -554,9 +729,8 @@ if(kind=="pines")for(let a=0;a<BW;a+=18)pine(a+rnd(a,1)*10,BH-mid(a)+18,34+rnd(a
 if(kind=="snow")for(let a=0;a<BW;a+=44)pine(a+rnd(a,1)*20,BH-mid(a)+14,26+rnd(a,2)*26,"#2f6a5a",true);
 if(kind=="keep"){for(const c of [200,600]){const b=BH-mid(c)+6,col="#554a80";wrap(col,c-44,b-34,88,40);for(let k=-44;k<40;k+=14)wrap(col,c+k,b-40,8,6);for(const [u,h] of [[-56,66],[40,66],[-10,86]]){wrap(col,c+u,b-h,20,h+6);for(let y=0;y<18;y+=2)wrap("#c8556a",c+u+10-y*.7,b-h-20+y,y*1.4+2);wrap("#ffe45c",c+u+8,b-h+10,4,8)}}}
 if(kind=="dunes")for(let i=0;i<6;i++){const a=60+i*130+rnd(i,4)*40,b=BH-mid(a)+4;wrap("#3f8a58",a-4,b-36,8,40);wrap("#3f8a58",a-14,b-26,10,5);wrap("#3f8a58",a-14,b-34,5,10);wrap("#3f8a58",a+4,b-20,10,5);wrap("#3f8a58",a+9,b-30,5,12);wrap("#74c088",a-4,b-36,2,38)}
-     if(kind=="candy")for(let i=0;i<9;i++){const a=40+i*88+rnd(i,4)*30,b=BH-mid(a)-rnd(i,5)*22;wrap("#ffffff",a-2,b-18,4,30);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,16);disc("#ffffff",a,b-28,10);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,5)}
+if(kind=="candy")for(let i=0;i<9;i++){const a=40+i*88+rnd(i,4)*30,b=BH-mid(a)-rnd(i,5)*22;wrap("#ffffff",a-2,b-18,4,30);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,16);disc("#ffffff",a,b-28,10);disc(["#ff5f7a","#52e0c4","#a45cff"][i%3],a,b-28,5)}
 if(kind=="harbor")for(let a=20;a<BW;a+=66){const b=BH-mid(a)-4;wrap("#1c1f4a",a,b-16,30,22);for(let y=0;y<10;y+=2)wrap("#14163a",a+13-y*1.6,b-26+y,4+y*3.2,2);wrap("#ffd65c",a+6,b-10,6,6);wrap("#ffd65c",a+18,b-10,6,6)}}
-// near hills with shrubs
 on(3);if(kind!="isles"&&kind!="cave"){const near=a=>18+10*wave(a,4,land*2)+5*wave(a,9);range(near,nearC,mix(nearC,"#ffffff",.25));
 for(let i=0;i<46;i++){const a=rnd(i,11)*BW,b=BH-near(a)+3;if(kind=="sea"||kind=="dunes"){wrap(mix(nearC,"#000000",.15),a,b,8,3)}else{const c=kind=="snow"?"#dbeafc":kind=="candy"?"#ff8fc4":mix(nearC,"#000000",.14);disc(c,a,b,6+rnd(i,12)*5);disc(mix(c,"#ffffff",.2),a-3,b-3,3)}}}
 return layers[land]=L}
@@ -579,7 +753,6 @@ if((kind=="sea"||kind=="harbor")&&!still)for(let i=0;i<24;i++)if((Math.floor(t/2
 slide(L[3],.5);
 if(kind=="cave"){slide(L[3],.5);for(let i=0;i<5;i++)glow(((i*57-camX*.25)%260+260)%260-30,66+(i%3)*9,20,["rgba(82,224,196,.18)","rgba(255,143,196,.16)","rgba(143,184,255,.18)"][i%3])}
 if(kind=="snow"&&!still)for(let i=0;i<55;i++)rect("#ffffff",((i*47+Math.sin(t/700+i)*6-camX*.3)%200+200)%200,(i*29+t/45)%GROUND,i%4?.6:1,i%4?.6:1)}
-// foreground trees that suit the warmer and colder lands
 function palm(a,n){const h=30+n*16;for(let k=0;k<h;k+=3){const u=a+10+Math.sin(k/h*1.6)*6;rect("#6b4a32",u,GROUND-k-3,4,3);rect("#a9713f",u,GROUND-k-3,1.5,2)}
 const cx=a+10+Math.sin(1.6)*6+2,cy=GROUND-h;for(const [dx,dy] of [[-17,7],[-13,-6],[0,-11],[13,-6],[17,7]])for(let k=0;k<=1;k+=.1){const w=(1-k)*5+1;rect("#2b7550",cx+dx*k-w/2,cy+dy*k*k+(dy<0?dy*(k-k*k):-10*(k-k*k)),w,3);rect("#63c07f",cx+dx*k-w/2,cy+dy*k*k+(dy<0?dy*(k-k*k):-10*(k-k*k)),w,1)}
 rect("#8a5a32",cx-4,cy,4,4);rect("#8a5a32",cx+1,cy+1,4,4)}
@@ -616,7 +789,6 @@ for(let i=0;i<14;i++){const a=((i*31+(still?0:t/(60+i*4))-camX*.5)%220+220)%220-
 if(style==3){glow(a,b,3,"rgba(190,255,230,.8)");rect("#ffffff",a,b,.8,.8)}
 else if(i<3){const f=still?0:Math.floor(t/130+i)%2,c=["#ff8fc4","#ffe45c","#8fd4ff"][i];rect(c,a-2+f,b,2,2.5);rect(c,a+.8,b,2-f,2.5);rect("#171430",a,b,.8,3)}
 else rect("rgba(255,255,255,.7)",a,b,1,.8)}}
-// the ground is painted once per land, then scrolled
 const soils={};
 function soilTile(grass,soil,style){const key=grass+soil+style;if(soils[key])return soils[key];
 const c=document.createElement("canvas"),W2=480,H2=80;c.width=W2;c.height=H2;const g=c.getContext("2d"),f=(col,a,b,w,h)=>{g.fillStyle=col;g.fillRect(a,b,w,h)};
@@ -673,7 +845,7 @@ gateArt((END+1)*T-camX,alive().length,t);
 const na=st.npc.x*T-camX;person(na,GROUND-12,1,st.npc.look,s.px<st.npc.x?-1:1);
 if(!s.read){rect("#1c1840",na+2,GROUND-26,6,10);rect("#ffe45c",na+4,GROUND-25,2,5);rect("#ffe45c",na+4,GROUND-19,2,2)}
 const ca=st.chest.x*T-camX,cc=CHEST[st.chest.tier][1];
-chestArt(ca-1,cc,s.chest,st.chest.tier);if(!s.chest&&nearChest())label("T",ca+5,GROUND-15)
+chestArt(ca-1,cc,s.chest,st.chest.tier);if(!s.chest&&nearChest())label(keyLabel(keybinds.bag),ca+5,GROUND-15)
 for(const m of alive()){const a=m.x*T-camX;if(a<-30||a>210)continue;monster(m,a,t);if(Math.abs(m.x-s.px)<=6)label(m.name,a+(m.boss?15:5),GROUND-(m.boss?34:18))}
 for(const [id,o] of net?others():[]){const a=o.x*T-camX;if(a<-20||a>210)continue;const og=wear(o.g);if(og.pet)pet(og.pet,a-11,t);person(a,GROUND-12,1,o,1,og,o.x%2);label((o.champ?"[1000] ":"")+String(o.name).slice(0,12)+(o.stage==s.stage&&o.track==G.in?"":" "+(o.track=="dun"?"D":"S")+(+o.stage||1)),a+5,GROUND-15)}
 const sx=s.px*T-camX,up=Math.max(0,1-(performance.now()-jumpAt)/450),lift=Math.round(Math.sin(up*Math.PI)*18);
@@ -682,22 +854,51 @@ pose=poseFor(swingAt,swing);person(sx+lunge,GROUND-12-lift-hop,1,G.look,facing,G
 effect(swingAt,swing,sx+5,GROUND-7-lift,facing,t);
 overlay()}
 
-const KEYS={arrowleft:-1,a:-1,arrowright:1,d:1};
-addEventListener("keydown",e=>{const k=e.key.toLowerCase();if(k=="escape")$("inv").hidden=true;if(mode!="play"||e.target.tagName=="INPUT"||e.ctrlKey||e.metaKey)return;
-if(k=="escape"){$("inv").hidden=true;return}
-if(!$("inv").hidden){if(!e.repeat&&(k=="q"||k=="t"))$("inv").hidden=true;return}
-if(KEYS[k]){e.preventDefault();if(!e.repeat)hold(KEYS[k])}
-else if(k=="arrowup"||k=="w"||(k==" "&&e.target.tagName!="BUTTON")){e.preventDefault();jump()}
-else if(e.repeat)return;
-else if(k=="e")talk();else if(k=="q")quit();else if(k=="f")attack();else if(k=="t")tKey();else if(k=="p")duelKey();
-else if(k=="enter"&&!$("chat").hidden&&e.target.tagName!="BUTTON"){e.preventDefault();$("say").focus()}});
-addEventListener("keyup",e=>{if(KEYS[e.key.toLowerCase()])release()});
+// ============================================================
+// KEYBOARD — uses keybinds
+// ============================================================
+addEventListener("keydown",e=>{
+  const k=e.key===" "?" ":e.key.toLowerCase();
+  if(k=="escape"){$("inv").hidden=true;closeSettings();return}
+  if(mode!="play"||e.target.tagName=="INPUT"||e.ctrlKey||e.metaKey)return;
+  if(!$("inv").hidden){if(!e.repeat&&(k==keybinds.close||k==keybinds.bag))$("inv").hidden=true;return}
+  if(!$("settings").hidden)return;
+  const act=actionFor(k);
+  if(act=="left"){e.preventDefault();if(!e.repeat)hold(-1)}
+  else if(act=="right"){e.preventDefault();if(!e.repeat)hold(1)}
+  else if(act=="jump"){e.preventDefault();jump()}
+  else if(e.repeat)return;
+  else if(act=="talk")talk();
+  else if(act=="close")quit();
+  else if(act=="attack")attack();
+  else if(act=="bag")tKey();
+  else if(act=="arena")duelKey();
+  else if(act=="voice"){voiceInit().then(ok=>{if(ok)voiceTalk(true)})}
+  else if(act=="trade")tradeKey();
+  else if(act=="chat"&&!$("chat").hidden&&e.target.tagName!="BUTTON"){e.preventDefault();$("say").focus()}
+});
+addEventListener("keyup",e=>{
+  const k=e.key===" "?" ":e.key.toLowerCase();
+  const act=actionFor(k);
+  if(act=="left"||act=="right")release();
+  if(act=="voice")voiceTalk(false);
+});
 addEventListener("blur",release);
 cv.onpointerdown=e=>{if(mode!="play")return;e.preventDefault();cv.focus();
 const b=cv.getBoundingClientRect(),dx=(e.clientX-b.left)/b.width*200-(S().px*T-Math.max(0,Math.min(W*T-200,S().px*T-80))+5);hold(dx<0?-1:1)};
 cv.onpointerup=cv.onpointerleave=cv.onpointercancel=release;
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
 go("menu");requestAnimationFrame(draw);
-if(ONLINE){let ticking=false,lastSync=0;setInterval(async()=>{send();if(Date.now()-lastSync>1000){lastSync=Date.now();sync()}if(ticking)return;ticking=true;try{await duelTick()}catch(e){}ticking=false},250)}
+if(ONLINE){let ticking=false,lastSync=0;setInterval(async()=>{
+  send();
+  if(Date.now()-lastSync>1000){lastSync=Date.now();sync()}
+  if(ticking)return;ticking=true;
+  try{await duelTick();await voiceTick();await tradeTick()}catch(e){}
+  ticking=false;
+},250)}
 </script>
 </body>
 </html>
