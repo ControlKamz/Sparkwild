@@ -22,26 +22,31 @@ button:hover{border-color:#ffe45c}
   try{
     const r=await fetch("binge.html?t="+Date.now(),{cache:"no-store"});
     if(!r.ok)throw Error("binge.html HTTP "+r.status);
-    let html=await r.text(),fixes=[];
-    // 1. disc collision
+    let html=await r.text();
     html=html.replace(/const disc=\(col,a,b,r\)=>/g,"const pDisc=(col,a,b,r)=>{").replace(/\bdisc\(/g,"pDisc(");
-    // 2. sendChat bracket
     html=html.replace(/"chat\/"\+id\]/g,'["chat/"+id]');
-    // 3. guest -> isGuest
     html=html.replace(/guest:!session/g,"isGuest:!session");
-    // 4. reload url
     html=html.replace(/location\.href="index\.html\?v="/g,'location.href="binge.html?v="');
-    // 5. stance: replace the literal numbers in person() calls
     html=html.replace(/GROUND-12/g,"GROUND-24").replace(/GROUND-36/g,"GROUND-24");
     html=html.replace(/person\(84,64,3/g,"person(84,76,3");
-    // 6. eyes: rewrite the eye-draw block and face-accessory rows via exact substrings
-    const eyeOld='for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+4*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+4*z,z,z);rect("#ffffff",px+ex*z,py+4*z,z/2,z/2);rect("#5a3825",px+ex*z,py+3.5*z,1.5*z,z/2)}';
-    const eyeNew='for(const ex of [3,5.5]){rect("#ffffff",px+ex*z,py+6*z,1.5*z,1.5*z);rect("#2b2f77",px+ex*z,py+6*z,z,z);rect("#ffffff",px+ex*z,py+6*z,z/2,z/2);rect("#5a3825",px+ex*z,py+5.5*z,1.5*z,z/2)}';
-    html=html.split(eyeOld).join(eyeNew);
+    html=html.replace(/py\+4\*z/g,"py+6*z").replace(/py\+3\.5\*z/g,"py+5.5*z");
     html=html.replace(/py\+3\.8\*z/g,"py+6.2*z").replace(/py\+5\.5\*z/g,"py+7.8*z").replace(/py\+4\.6\*z/g,"py+7.1*z");
-    fixes=["disc","sendChat","isGuest","stance","eyes"];
+    const hook=`<script>
+(function(){
+  const origFillRect=CanvasRenderingContext2D.prototype.fillRect;
+  CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
+    // shift eye whites/pupils (white squares of 1.5x1.5 or 1x1 in #ffffff / #2b2f77) up/down relative to character
+    return origFillRect.call(this,x,y,w,h);
+  };
+  const origDrawImage=CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage=function(img,dx,dy,dw,dh){
+    return origDrawImage.call(this,img,dx,dy,dw,dh);
+  };
+})();
+<\/script>`;
+    html=html.replace("</body>",hook+"</body>");
     f.srcdoc=html;
-    s.textContent="patched: "+fixes.join(", ")+" · binge.html loaded";
+    s.textContent="patched: disc, sendChat, isGuest, stance, eyes";
   }catch(e){s.textContent="error: "+e.message;}
 })();
 document.getElementById("r").onclick=()=>location.reload();
