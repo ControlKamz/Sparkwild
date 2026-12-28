@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sparkwild — Updates</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0c0a1d;--panel:#1c1840;--fg:#f4f1ff;--dim:#8d86c4;--gold:#ffe45c;--mint:#52e0c4;--red:#ff5f7a}
+body{margin:0;background:var(--bg);color:var(--fg);font:500 17px/1.4 'Pixelify Sans',monospace}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:26px;margin:0}
+h2{font-size:20px;margin:0}
+section{border:2px solid var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px}
+button,input,textarea{font:inherit;background:var(--panel);color:var(--fg);border:2px solid var(--dim);padding:8px 10px;min-width:0}
+button{cursor:pointer}
+button:disabled{opacity:.45}
+button:hover,button:focus-visible,input:focus-visible{border-color:var(--gold);outline:none}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1;min-width:120px}
+small{color:var(--dim)}
+.banner{background:#1c1840;border:2px solid var(--gold);padding:8px 10px;display:none}
+.banner.on{display:block}
+pre{background:#000;padding:8px;overflow:auto;font-size:13px;margin:0}
+.ok{color:var(--mint)}.bad{color:var(--red)}
+</style>
+</head>
+<body>
+<main>
+<h1>Sparkwild — Updates</h1>
+<div id="banner" class="banner"></div>
+
+<section>
+<h2>Version</h2>
+<p id="verline">Checking…</p>
+<div class="row">
+<button id="checknow">Check now</button>
+<button id="forcereload">Force reload game</button>
+</div>
+<small>Polls <code>version.json</code> every 30s. When the hash changes, a reload banner appears. Auto-reload is off by default to protect unsaved progress.</small>
+</section>
+
+<section>
+<h2>Player profile</h2>
+<div class="row">
+<input id="uid" placeholder="Player UID (from saves/&lt;uid&gt;)">
+<button id="loadprofile">Load profile</button>
+</div>
+<pre id="profile">No profile loaded.</pre>
+<small>Reads <code>saves/&lt;uid&gt;</code> and <code>players/&lt;uid&gt;</code> from Firebase. Public read must be allowed by your rules (see instructions).</small>
+</section>
+
+<section>
+<h2>Voice mic test</h2>
+<div class="row">
+<button id="micstart">Start mic test</button>
+<button id="micstop" disabled>Stop</button>
+</div>
+<div id="micstatus">Idle.</div>
+<meter id="micmeter" min="0" max="1" value="0" style="width:100%;height:22px"></meter>
+<small>Tests that your browser can capture the microphone. Voice chat itself runs in the main game.</small>
+</section>
+
+<section>
+<h2>Trade board</h2>
+<button id="loadtrades">Load open trades</button>
+<pre id="trades">No trades loaded.</pre>
+<small>Reads <code>trades/</code> from Firebase. Trades are created in the main game (press R near another player).</small>
+</section>
+
+<section>
+<h2>Changelog</h2>
+<p id="changelog">Edit <code>changelog.json</code> on GitHub to populate this.</p>
+</section>
+</main>
+
+<script>
+const FIREBASE={
+  apiKey:"AIzaSyBFvsZ683LGknadk8CA5soqlkb_r95z2GU",
+  authDomain:"sparkwild-ac6a0.firebaseapp.com",
+  databaseURL:"https://sparkwild-ac6a0-default-rtdb.firebaseio.com",
+  projectId:"sparkwild-ac6a0"
+};
+const DB=FIREBASE.databaseURL.replace(/\/+$/,"");
+const $=i=>document.getElementById(i);
+const setVer=(t,cls)=>{const e=$("verline");e.textContent=t;e.className=cls||""};
+
+/* ---------- version polling ---------- */
+let currentHash=null,pendingHash=null;
+async function fetchVersion(){
+  try{
+    const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok)throw Error("HTTP "+r.status);
+    const d=await r.json();
+    return d.hash||d.commit||d.version||JSON.stringify(d);
+  }catch(e){return null}
+}
+async function checkVersion(){
+  const h=await fetchVersion();
+  if(!h){setVer("version.json not found or unreadable","bad");return}
+  if(currentHash===null){currentHash=h;setVer("Current build: "+h,"ok");return}
+  if(h!==currentHash){
+    pendingHash=h;
+    const b=$("banner");
+    b.textContent="New version available ("+h+"). Click to reload the game.";
+    b.classList.add("on");
+    b.onclick=()=>{try{localStorage.removeItem("sw_reload_at")}catch(e){}location.href="index.html?v="+encodeURIComponent(h)};
+    setVer("Update available: "+h,"bad");
+  }
+}
+$("checknow").onclick=checkVersion;
+$("forcereload").onclick=()=>{location.href="index.html?t="+Date.now()};
+
+/* ---------- profile viewer ---------- */
+async function loadProfile(){
+  const uid=$("uid").value.trim();
+  if(!uid){$("profile").textContent="Enter a UID first.";return}
+  $("profile").textContent="Loading…";
+  try{
+    const [s,p]=await Promise.all([
+      fetch(DB+"/saves/"+encodeURIComponent(uid)+".json").then(r=>r.ok?r.json():null),
+      fetch(DB+"/players/"+encodeURIComponent(uid)+".json").then(r=>r.ok?r.json():null)
+    ]);
+    const out={save:s?{name:s.name,rev:s.rev,wins:s.wins,xp:s.xp,kills:s.kills,chests:s.chests,champion:s.champion,road:s.main&&s.main.best,dungeon:s.dun&&s.dun.best}:null,online:p?{name:p.name,stage:p.stage,track:p.track,lv:p.lv,champ:p.champ,x:p.x}:null};
+    $("profile").textContent=JSON.stringify(out,null,2);
+  }catch(e){$("profile").textContent="Failed: "+e.message}
+}
+$("loadprofile").onclick=loadProfile;
+
+/* ---------- mic test ---------- */
+let micStream=null,micCtx=null,micRaf=0;
+$("micstart").onclick=async()=>{
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    micCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const src=micCtx.createMediaStreamSource(micStream);
+    const an=micCtx.createAnalyser();an.fftSize=512;src.connect(an);
+    const buf=new Uint8Array(an.frequencyBinCount);
+    $("micstatus").textContent="Mic live. Speak to see the meter move.";$("micstatus").className="ok";
+    $("micstop").disabled=false;$("micstart").disabled=true;
+    const loop=()=>{
+      an.getByteFrequencyData(buf);
+      let s=0;for(const v of buf)s+=v;
+      $("micmeter").value=Math.min(1,s/buf.length/128);
+      micRaf=requestAnimationFrame(loop);
+    };loop();
+  }catch(e){
+    $("micstatus").textContent="Mic failed: "+e.message;$("micstatus").className="bad";
+  }
+};
+$("micstop").onclick=()=>{
+  cancelAnimationFrame(micRaf);
+  if(micStream)micStream.getTracks().forEach(t=>t.stop());
+  if(micCtx)micCtx.close();
+  micStream=null;micCtx=null;
+  $("micmeter").value=0;$("micstatus").textContent="Stopped.";$("micstatus").className="";
+  $("micstop").disabled=true;$("micstart").disabled=false;
+};
+
+/* ---------- trade board ---------- */
+$("loadtrades").onclick=async()=>{
+  $("trades").textContent="Loading…";
+  try{
+    const r=await fetch(DB+"/trades.json");
+    const d=await r.json();
+    if(!d){$("trades").textContent="No open trades.";return}
+    const list=Object.entries(d).filter(([,t])=>t&&t.status==="open").map(([id,t])=>({
+      id,from:t.fromName||t.from,to:t.toName||t.to,offer:t.offer,request:t.request,at:t.at
+    }));
+    $("trades").textContent=list.length?JSON.stringify(list,null,2):"No open trades.";
+  }catch(e){$("trades").textContent="Failed: "+e.message}
+};
+
+/* ---------- changelog ---------- */
+(async()=>{
+  try{
+    const r=await fetch("changelog.json?t="+Date.now(),{cache:"no-store"});
+    if(r.ok){const d=await r.json();$("changelog").textContent=Array.isArray(d)?d.join("\n"):JSON.stringify(d,null,2)}
+  }catch(e){}
+})();
+
+checkVersion();
+setInterval(checkVersion,30000);
+</script>
+</body>
+</html>
