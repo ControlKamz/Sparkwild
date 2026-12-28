@@ -24,6 +24,9 @@ button:hover,button:focus-visible,input:focus-visible{border-color:var(--gold);o
 .row>button,.row>input{flex:1;min-width:64px}
 .row>span{flex:2;text-align:center}
 #chat{border:2px solid var(--panel);padding:8px;margin:0 8px}
+#change-requests{margin:0 8px;padding:8px;border:2px solid var(--gold);background:#100e25}
+#change-requests h3,#change-requests p{margin:0}
+.change-request-body{max-height:10em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 #inv{position:fixed;inset:0;z-index:20;overflow:auto;background:#07060f;border:0;padding:max(12px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));align-items:center}
 #inv h2{margin:0;font-size:24px}
 #settings{position:fixed;inset:0;z-index:25;overflow:auto;background:#07060f;border:0;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;align-items:center;gap:12px}
@@ -32,6 +35,15 @@ button:hover,button:focus-visible,input:focus-visible{border-color:var(--gold);o
 .keys button{min-width:64px;padding:6px 10px;font-size:14px}
 .keys .label{font-size:14px;color:var(--dim)}
 .keys .kb{color:var(--gold);font-size:14px}
+.owner-badge{display:inline-flex;width:18px;height:18px;margin-left:4px;align-items:center;justify-content:center;vertical-align:middle;border-radius:50%;background:#287bff}
+.owner-badge svg{width:13px;height:13px}
+.mobile-control-pad{display:none;flex-shrink:0}
+.mobile-control-pad.preview{display:block;width:100%;max-width:420px;height:190px;position:relative;touch-action:none;border:1px dashed var(--dim);background:#100e25;box-sizing:border-box}
+.mobile-control-pad button{position:absolute;transform:translate(-50%,-50%);min-width:54px;min-height:46px;padding:5px 8px;z-index:1;touch-action:none}
+.mobile-control-pad button:active{background:#302a62}
+.mobile-control-pad.preview button{cursor:grab}
+.mobile-control-pad.preview button:active{cursor:grabbing}
+@media(max-width:760px){.desktop-control-row{display:none}.mobile-control-pad:not(.preview){display:block;width:100%;height:132px;position:relative;touch-action:none}}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .tabs .on{border-color:#fff;background:#000}
 .invbody{display:grid;grid-template-columns:230px minmax(0,1fr) 230px;gap:10px;width:100%;max-width:860px;align-items:start}
@@ -71,6 +83,7 @@ small{color:var(--dim)}
 <div id="hud"></div>
 <div id="stagewrap"><canvas id="c" width="400" height="280" tabindex="0" role="img" aria-label="Game screen"></canvas></div>
 <p id="msg" aria-live="polite"></p>
+<div id="change-requests" hidden aria-live="polite"></div>
 <div id="ui"></div>
 <div id="inv" hidden></div>
 <div id="settings" hidden></div>
@@ -130,6 +143,21 @@ const DEFAULT_KEYS={left:"a",right:"d",jump:" ",attack:"f",talk:"e",close:"q",ba
 let keybinds=Object.assign({},DEFAULT_KEYS);
 try{const s=JSON.parse(localStorage["sw_keys"]||"null");if(s&&typeof s=="object")keybinds=Object.assign(keybinds,s)}catch(e){}
 function saveKeys(){try{localStorage["sw_keys"]=JSON.stringify(keybinds)}catch(e){}}
+const DEFAULT_TOUCH_POSITIONS={left:[12,30],right:[36,30],jump:[64,30],attack:[88,30],talk:[12,70],close:[36,70],bag:[64,70],arena:[88,70]};
+let touchPositions=Object.assign({},DEFAULT_TOUCH_POSITIONS);
+try{const saved=JSON.parse(localStorage["sw_touch_positions"]||"null");if(saved&&typeof saved=="object")for(const key of Object.keys(DEFAULT_TOUCH_POSITIONS)){
+const p=saved[key];if(Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))touchPositions[key]=[Math.max(10,Math.min(90,p[0])),Math.max(22,Math.min(78,p[1]))]}}catch(e){}
+function saveTouchPositions(){try{localStorage["sw_touch_positions"]=JSON.stringify(touchPositions)}catch(e){}}
+function setTouchPosition(button,action){const p=touchPositions[action]||DEFAULT_TOUCH_POSITIONS[action];button.style.left=p[0]+"%";button.style.top=p[1]+"%"}
+function updateGameTouchPositions(){document.querySelectorAll("#ui .mobile-control-pad [data-touch-action]").forEach(b=>setTouchPosition(b,b.dataset.touchAction))}
+function dragTouchPosition(button,pad,action){
+button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);const rect=pad.getBoundingClientRect();
+button.onpointermove=move=>{if(move.pointerId!==e.pointerId)return;touchPositions[action]=[
+Math.max(10,Math.min(90,(move.clientX-rect.left)/rect.width*100)),
+Math.max(22,Math.min(78,(move.clientY-rect.top)/rect.height*100))];
+setTouchPosition(button,action);updateGameTouchPositions()};
+button.onpointerup=button.onpointercancel=()=>{button.onpointermove=null;button.onpointerup=button.onpointercancel=null;saveTouchPositions()}}
+}
 const keyLabel=k=>k===" "?"Space":k=="arrowleft"?"←":k=="arrowright"?"→":k=="arrowup"?"↑":k=="arrowdown"?"↓":k.length==1?k.toUpperCase():k[0].toUpperCase()+k.slice(1);
 const actionFor=k=>Object.keys(keybinds).find(a=>keybinds[a]===k)||"";
 
@@ -330,15 +358,16 @@ catch(e){dirty=true}saving=false}
 async function logout(){await sync();leave();session=null;setCookie("sw_login","",0);go("menu")}
 
 // ---- online: world, chat, duels ----
-let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false,requestPollAt=0,seenRequestIds=new Set();
+let players={},chat={},clock=0,lastSent="",lastAt=0,connected=false,requestPollAt=0,seenRequestIds=new Set(),changeRequests={};
 const db=(path,q="")=>FIREBASE.databaseURL.replace(/\/+$/,"")+"/"+path+".json"+q;
 const DEV_EMAIL="tembochigomezgo01@gmail.com";
+const isGameOwner=email=>String(email||"").trim().toLowerCase()===DEV_EMAIL;
 const now2=()=>Date.now()+clock;
 const others=()=>Object.entries(players).filter(([id,o])=>o&&(!session||id!=session.uid)&&now2()-o.t<15000);
 const here=()=>others().filter(([,o])=>o.track==G.in&&o.stage==S().stage);
 const duel={state:"",vs:"",qt:0,match:"",mine:0,theirs:0,last:0,poll:0};
 async function send(force){if(!ONLINE||!session||mode!="play")return;
-const me={name:cleanName(G.name)||"Player",x:S().px,track:G.in,stage:S().stage,p:G.look.p,b:G.look.b,s:G.look.s,lv:level(),champ:G.champion,q:!!duel.state,vs:duel.vs,qt:duel.qt,g:SLOTS.map(sl=>G.eq[sl]).filter(Boolean).join(","),talk:voice.talking},key=JSON.stringify(me);
+const me={name:cleanName(G.name)||"Player",owner:isGameOwner(session.email),x:S().px,track:G.in,stage:S().stage,p:G.look.p,b:G.look.b,s:G.look.s,lv:level(),champ:G.champion,q:!!duel.state,vs:duel.vs,qt:duel.qt,g:SLOTS.map(sl=>G.eq[sl]).filter(Boolean).join(","),talk:voice.talking},key=JSON.stringify(me);
 if(!force&&key==lastSent&&Date.now()-lastAt<5000)return;lastSent=key;lastAt=Date.now();
 try{const token=await idToken(),r=await fetch(db("players/"+session.uid,"?auth="+token),{method:"PUT",body:JSON.stringify({...me,t:{".sv":"timestamp"}})});
 if(!r.ok)throw 0;clock=(await r.json()).t-Date.now();connected=true;
@@ -346,15 +375,46 @@ if(session.email&&session.email.toLowerCase()==DEV_EMAIL)try{const presence=awai
 function leave(){duelEnd();voiceTalk(false);voiceStopAll();if(voice.stream){voice.stream.getTracks().forEach(t=>t.stop());voice.stream=null;voice.enabled=false}if(!ONLINE||!session)return;lastSent="";fetch(db("players/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});fetch(db("voice/"+session.uid,"?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{});
 if(session.email&&session.email.toLowerCase()==DEV_EMAIL)fetch(db("devOnline?auth="+session.token),{method:"DELETE",keepalive:true}).catch(()=>{})}
 async function pollChangeRequests(){
-if(!session||!session.email||session.email.toLowerCase()!=DEV_EMAIL||mode!="play"||Date.now()-requestPollAt<5000)return;
+if(!session||!isGameOwner(session.email)||mode!="play"||Date.now()-requestPollAt<5000)return;
 requestPollAt=Date.now();
 try{const r=await fetch(db("requests?auth="+encodeURIComponent(await idToken())));if(!r.ok)throw Error("HTTP "+r.status);
-const all=await r.json()||{};
-for(const [id,req] of Object.entries(all)){
-if(!req||req.status!="pending"||seenRequestIds.has(id))continue;
-seenRequestIds.add(id);say((cleanName(req.fromName||"Someone")||"Someone")+" would like to see this in Sparkwild",520)
-}
+changeRequests=await r.json()||{};
+for(const [id,req] of Object.entries(changeRequests))if(req&&req.status=="pending"&&!seenRequestIds.has(id)){
+seenRequestIds.add(id);say((cleanName(req.fromName||"Someone")||"Someone")+" sent a change request.",520)}
+renderChangeRequest();
 }catch(e){console.error("Change request notification failed:",e)}
+}
+function renderChangeRequest(){
+const box=$("change-requests");
+if(!session||!isGameOwner(session.email)||mode!="play"){box.hidden=true;box.replaceChildren();return}
+const pending=Object.entries(changeRequests).filter(([,r])=>r&&r.status=="pending")
+.sort((a,b)=>(a[1].at||0)-(b[1].at||0));
+if(!pending.length){box.hidden=true;box.replaceChildren();return}
+const [id,req]=pending[0],heading=el("h3","","Change request from "+String(req.fromName||"Player"));
+const title=el("strong","",String(req.title||"Untitled request"));
+const details=el("p","change-request-body",String(req.body||""));
+const note=el("small","","Accept records approval for the game owner to implement. Decline leaves the game unchanged.");
+const actions=row(button("Accept",()=>decideChangeRequest(id,"accepted")),button("Decline",()=>decideChangeRequest(id,"rejected")));
+box.replaceChildren(heading,title,details,note,actions);box.hidden=false
+}
+async function decideChangeRequest(id,status){
+if(!session||!isGameOwner(session.email)||!["accepted","rejected"].includes(status))return;
+const box=$("change-requests"),buttons=box.querySelectorAll("button");buttons.forEach(b=>b.disabled=true);
+try{
+const token=await idToken(),url=db("requests/"+encodeURIComponent(id)+"/status","?auth="+encodeURIComponent(token));
+const current=await fetch(url,{headers:{"X-Firebase-ETag":"true"}});
+if(!current.ok)throw Error("HTTP "+current.status);
+const currentStatus=await current.json(),etag=current.headers.get("ETag");
+if(currentStatus!="pending"){changeRequests[id]={...changeRequests[id],status:currentStatus};renderChangeRequest();say("That request is no longer pending.",300);return}
+if(!etag)throw Error("The request could not be checked for changes.");
+const saved=await fetch(url,{method:"PUT",headers:{"If-Match":etag},body:JSON.stringify(status)});
+if(saved.status==412){
+const latest=await fetch(url);if(!latest.ok)throw Error("HTTP "+latest.status);
+changeRequests[id]={...changeRequests[id],status:await latest.json()};renderChangeRequest();say("That request changed; review it again.",300);return}
+if(!saved.ok)throw Error("HTTP "+saved.status);
+changeRequests[id]={...changeRequests[id],status};renderChangeRequest();
+say(status=="accepted"?"Request approved.":"Request declined; no game change was made.",520)
+}catch(e){console.error("Change request decision failed:",e);say("The request decision could not be saved.",300);renderChangeRequest()}
 }
 function stream(url,get,set,done){const es=new EventSource(url);
 const apply=(e,merge)=>{const {path,data}=JSON.parse(e.data),[id,field]=path.split("/").filter(Boolean);let t=get();
@@ -370,7 +430,9 @@ function drawChat(){const log=$("log");log.replaceChildren(...Object.keys(chat).
 const mine=!!(session&&m.uid===session.uid),message=document.createElement("div");
 message.className="chat-message"+(mine?" own":"");
 const sender=document.createElement("b"),text=document.createElement("span");
-sender.textContent=(players[m.uid]&&players[m.uid].champ?"[1000] ":"")+String(m.name||"Player")+": ";
+sender.append(document.createTextNode((players[m.uid]&&players[m.uid].champ?"[1000] ":"")+String(m.name||"Player")));
+if(m.owner||(players[m.uid]&&players[m.uid].owner))sender.append(ownerBadge());
+sender.append(document.createTextNode(": "));
 text.textContent=BAD.test(m.text)?"***":String(m.text||"");
 message.append(sender,text);
 if(!mine&&m.uid){message.setAttribute("role","button");message.tabIndex=0;
@@ -382,7 +444,7 @@ async function sendChat(){const text=$("say").value.trim().slice(0,100);if(!text
 if(BAD.test(text)){say("That message is not allowed. No rude words, links, emails or phone numbers.",300);return}
 if(Date.now()-chatted<2000){say("Slow down a little.",300);return}chatted=Date.now();
 const t={".sv":"timestamp"},id=now2().toString(36)+Math.random().toString(36).slice(2,6);
-try{const r=await fetch(db("","?auth="+await idToken()),{method:"PATCH",body:JSON.stringify({["chat/"+id]:{uid:session.uid,name:cleanName(G.name)||"Player",text,t},["chatAt/"+session.uid]:t})});
+try{const r=await fetch(db("","?auth="+await idToken()),{method:"PATCH",body:JSON.stringify({["chat/"+id]:{uid:session.uid,name:cleanName(G.name)||"Player",owner:isGameOwner(session.email),text,t},["chatAt/"+session.uid]:t})});
 if(!r.ok)throw 0;$("say").value=""}catch(e){say("The message did not send.",300)}}
 $("send").onclick=sendChat;$("say").onkeydown=e=>{if(e.key=="Enter")sendChat();if(e.key=="Escape")cv.focus()};
 
@@ -641,11 +703,15 @@ setInterval(__checkVer,30000);
 // ============================================================
 // HUD, BUTTONS, SETTINGS
 // ============================================================
+function ownerBadge(){const badge=document.createElement("span");badge.className="owner-badge";badge.title="Game owner";badge.setAttribute("role","img");badge.setAttribute("aria-label","Game owner");
+badge.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 3 7 7-3 3-7-7 3-3ZM12 7 5 14l4 4 7-7M4 4a5 5 0 0 0 6 6l6 6-3 3-6-6a5 5 0 0 1-6-6l3 3 3-3-3-3Z"/></svg>';
+return badge}
 function hud(){let bits=["Sparkwild"];
 if(mode=="camp"||mode=="map")bits=[(G.champion?"[1000] ":"")+(guest?"Guest":G.name),"Lv "+level(),"Road "+Math.min(G.main.best,LAST)+"/500","Dungeon "+Math.min(G.dun.best,LAST)+"/500","Duel wins "+G.wins];
 if(mode=="play"){const s=S();bits=[(inDun()?"Dungeon ":"Stage ")+s.stage+": "+region()[0],"Lv "+level(),"HP "+Math.max(0,G.hp)+"/"+maxHp(),"Monsters "+alive().length,!net?"Offline":!session?"Watching":connected?"Online "+(others().length+1):"Connecting..."];
 if(duel.state=="queue")bits.push("In arena queue");if(duel.state=="fight"||duel.state=="over")bits.push("DUEL you "+(100-duel.theirs*10)+" vs "+(100-duel.mine*10))}
-$("hud").replaceChildren(...bits.map(t=>{const s=document.createElement("span");s.textContent=t;return s}))}
+$("hud").replaceChildren(...bits.map((t,i)=>{const s=document.createElement("span");
+if((mode=="camp"||mode=="map")&&i===0&&isGameOwner(session&&session.email)){s.append(document.createTextNode(t),ownerBadge())}else s.textContent=t;return s}))}
 function button(label,fn,aria){const b=document.createElement("button");b.textContent=label;if(aria)b.setAttribute("aria-label",aria);b.onclick=()=>{unlock();fn()};return b}
 let held=null;
 function release(){clearInterval(held);held=null}
@@ -657,6 +723,18 @@ const row=(...c)=>{const d=document.createElement("div");d.className="row";d.app
 const note=t=>{const s=document.createElement("small");s.textContent=t;return s};
 const soundBtn=()=>{const b=button("Sound: "+(sound?"on":"off"),()=>{sound=!sound;b.textContent="Sound: "+(sound?"on":"off");tone(660,.1)});return b};
 function field(type,placeholder,value=""){const i=document.createElement("input");i.type=type;i.placeholder=placeholder;i.value=value;i.setAttribute("aria-label",placeholder);return i}
+function createTouchPad(preview=false){
+const pad=el("div","mobile-control-pad"+(preview?" preview":""));
+const actions=[
+["left","◀","Move left",()=>step(-1),-1],["right","▶","Move right",()=>step(1),1],
+["jump","Jump","Jump",jump],["attack","Attack","Attack",attack],["talk","Talk","Talk / read",talk],
+["close","Close","Close / decline",quit],["bag","Bag","Bag / chest",tKey],["arena","Arena","Arena",duelKey]];
+for(const [key,label,aria,run,hold] of actions){
+const b=preview?button(label,()=>{},aria):hold?holdButton(label,hold,aria):button(label,run,aria);
+b.dataset.touchAction=key;setTouchPosition(b,key);pad.append(b);
+if(preview)dragTouchPosition(b,pad,key)
+}
+return pad}
 
 // ---- settings / keybinds panel ----
 let listenFor=null;
@@ -675,9 +753,13 @@ function drawSettings(){
     kb.className="kb";
     grid.append(label,kb);
   }
+  const touchHead=el("h3","","Mobile control positions");
+  const touchHint=note("Drag buttons to place them where they feel comfortable. Positions save on this device.");
+  const touchPad=createTouchPad(true);
+  const resetTouch=button("Reset mobile positions",()=>{touchPositions=Object.assign({},DEFAULT_TOUCH_POSITIONS);saveTouchPositions();touchPad.querySelectorAll("[data-touch-action]").forEach(b=>setTouchPosition(b,b.dataset.touchAction));updateGameTouchPositions()});
   const reset=button("Reset to defaults",()=>{keybinds=Object.assign({},DEFAULT_KEYS);saveKeys();drawSettings();say("Keybinds reset.",300)});
   const done=button("Done",()=>{closeSettings();say("Settings closed.")});
-  box.replaceChildren(head,hint,grid,row(reset,done));
+  box.replaceChildren(head,hint,grid,touchHead,touchHint,touchPad,row(resetTouch),row(reset,done));
 }
 window.addEventListener("keydown",e=>{
   if($("settings").hidden)return;
@@ -690,7 +772,7 @@ window.addEventListener("keydown",e=>{
   saveKeys();listenFor=null;drawSettings();
 },true);
 
-function go(next){if(mode=="play"&&next!="play")leave();mode=next;release();closeTalk();$("inv").hidden=true;$("settings").hidden=true;
+function go(next){if(mode=="play"&&next!="play")leave();mode=next;release();closeTalk();$("inv").hidden=true;$("settings").hidden=true;renderChangeRequest();
 $("chat").hidden=!(ONLINE&&session&&(next=="play"||next=="camp"));
 const ui=$("ui");
 if(next=="menu"){say("Welcome to Sparkwild! How do you want to play?");
@@ -732,15 +814,16 @@ previous.disabled=S().stage<=1||!!duel.state;
 const d=button(inDun()?"Leave dungeon":open?"Enter dungeon":"Dungeon (stage 50)",()=>{G.in=inDun()?"main":"dun";cache.key="";closeTalk();duelEnd();G.hp=maxHp();save();$("inv").hidden=true;playButtons();hud();send(true);
 say(inDun()?"Crystal Dungeon, stage "+S().stage+". Leave whenever you like.":"Back on the road at stage "+S().stage+".",520)});
 d.disabled=!open&&!inDun();
-$("ui").replaceChildren(row(holdButton("◀",-1,"Left"),button("Jump",jump),button("Attack ("+keyLabel(keybinds.attack)+")",attack),holdButton("▶",1,"Right")),
-row(button("Talk ("+keyLabel(keybinds.talk)+")",talk),button("Close ("+keyLabel(keybinds.close)+")",quit),button("Bag ("+keyLabel(keybinds.bag)+")",tKey),button("Arena ("+keyLabel(keybinds.arena)+")",duelKey)),row(previous,d,button("Camp",()=>go("camp")),soundBtn(),button("Settings",openSettings)))}
+const moveRow=row(holdButton("◀",-1,"Move left"),holdButton("▶",1,"Move right"),button("Jump",jump),button("Attack ("+keyLabel(keybinds.attack)+")",attack));moveRow.classList.add("desktop-control-row");
+const actionRow=row(button("Talk ("+keyLabel(keybinds.talk)+")",talk),button("Close ("+keyLabel(keybinds.close)+")",quit),button("Bag ("+keyLabel(keybinds.bag)+")",tKey),button("Arena ("+keyLabel(keybinds.arena)+")",duelKey));actionRow.classList.add("desktop-control-row");
+$("ui").replaceChildren(moveRow,actionRow,createTouchPad(),row(previous,d,button("Camp",()=>go("camp")),soundBtn(),button("Settings",openSettings)))}
 
 // ---- drawing ----
 const rect=(c,a,b,w,h)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
 let mouse=null;
-function aim(e){const b=cv.getBoundingClientRect();mouse=[(e.clientX-b.left)/b.width*200,(e.clientY-b.top)/b.height*140]}
+function aim(e){cv.removeAttribute("title");const b=cv.getBoundingClientRect();mouse=[(e.clientX-b.left)/b.width*200,(e.clientY-b.top)/b.height*140]}
 cv.addEventListener("pointermove",aim);cv.addEventListener("pointerdown",aim);
-for(const ev of ["pointerleave","pointercancel"])cv.addEventListener(ev,()=>mouse=null);
+for(const ev of ["pointerleave","pointercancel"])cv.addEventListener(ev,()=>{mouse=null;cv.removeAttribute("title")});
 const cache2={};
 function sprite(key,map,colors,fine){if(cache2[key])return cache2[key];
 const h=map.length,w=map[0].length,at=(i,j)=>i>=0&&j>=0&&i<w&&j<h&&colors[map[j][i]]?map[j][i]:"";
@@ -813,8 +896,15 @@ function monster(m,a,t){if(performance.now()-(m.hitAt||-1e9)<160)a+=Math.floor(t
 rect("rgba(0,0,0,.3)",a+z,GROUND-1,8*z,2);
 blit(sprite("m"+m.kind,map,{m:col,b:extra,k:"#171430",w:"#ffffff"},false),a,top,z);
 rect("#171430",a-.5,top-5.5,10*z+1,4);rect("#4a4f78",a,top-5,10*z,3);const hp=Math.ceil(10*z*Math.max(0,m.hp)/m.max);rect("#5fe08a",a,top-5,hp,3);rect("#c8ffd8",a,top-5,hp,.5)}
-function label(text,cx,y){x.font="7px 'Pixelify Sans',monospace";x.textAlign="center";const w=Math.ceil(x.measureText(text).width)+4;
-rect("#000",Math.round(cx-Math.ceil(w/2)),Math.round(y-7),w,9);x.fillStyle="#fff";x.fillText(text,Math.round(cx),Math.round(y))}
+function ownerMark(cx,cy){
+disc(cx,cy,4.5,"#287bff");x.strokeStyle="#fff";x.lineWidth=1;x.lineCap="round";x.lineJoin="round";x.beginPath();
+x.moveTo(cx-2.5,cy-1.7);x.lineTo(cx-.7,cy-1.7);x.lineTo(cx+.8,cy-.2);x.lineTo(cx-1.5,cy+2);
+x.moveTo(cx+2.5,cy-2);x.lineTo(cx+1.5,cy-1);x.lineTo(cx+2.3,cy-.2);x.lineTo(cx+1.5,cy+.6);x.lineTo(cx+.8,cy-.1);x.lineTo(cx-.5,cy+1.5);
+x.stroke();if(mouse&&Math.hypot(mouse[0]-cx,mouse[1]-cy)<=5)cv.title="Game owner"
+}
+function label(text,cx,y,owner=false){x.font="7px 'Pixelify Sans',monospace";x.textAlign="center";const w=Math.ceil(x.measureText(text).width)+4;
+rect("#000",Math.round(cx-Math.ceil(w/2)),Math.round(y-7),w+(owner?10:0),9);x.fillStyle="#fff";x.fillText(text,Math.round(cx),Math.round(y));
+if(owner)ownerMark(cx+Math.ceil(w/2)+4,y-3)}
 function glow(a,b,rad,col){const g=x.createRadialGradient(a,b,1,a,b,rad);g.addColorStop(0,col);g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(a-rad,b-rad,rad*2,rad*2)}
 function campfire(a,b,t){const f=still?0:Math.floor(t/120)%3;glow(a+10,b+5,30+f*2,"rgba(255,160,70,.35)");
 rect("#8f9099",a-1,b+10,4,2);rect("#8f9099",a+17,b+10,4,2);rect("#7a4b32",a+2,b+9,16,2);
@@ -979,8 +1069,8 @@ if(duel.state=="fight"||duel.state=="over"){const o=players[duel.vs]||{},hit=per
 backdrop(t,0,9);ground("#ffd65c","#8f7d68",2,0);
 pose=poseFor(swingAt,swing);person(50+hit,GROUND-36,3,G.look,1,G.eq);pose=poseFor(foeSwing.at,foeSwing);person(120,GROUND-36,3,o,-1,wear(o.g));pose=0;
 effect(swingAt,swing,68,GROUND-20,1,t);effect(foeSwing.at,foeSwing,132,GROUND-20,-1,t);
-const bar=(a,hp,name)=>{rect("#000",a,30,60,6);rect("#5fe08a",a+1,31,Math.max(0,58*hp/100),4);label(name,a+30,26)};
-bar(30,100-duel.theirs*10,G.name);bar(110,100-duel.mine*10,String(o.name||"Opponent").slice(0,12));return}
+const bar=(a,hp,name,owner)=>{rect("#000",a,30,60,6);rect("#5fe08a",a+1,31,Math.max(0,58*hp/100),4);label(name,a+30,26,owner)};
+bar(30,100-duel.theirs*10,G.name,isGameOwner(session&&session.email));bar(110,100-duel.mine*10,String(o.name||"Opponent").slice(0,12),!!o.owner);return}
 const kick=(performance.now()-swingAt)/LASTS[swing.kind];if(!still&&swing.kind=="hammer"&&swing.tier>=4&&kick>.4&&kick<.75)x.translate((Math.floor(t/30)%2)*2-1,0);
 const s=S(),camX=Math.max(0,Math.min(W*T-200,s.px*T-80)),[,style,grass,soil,top,bottom]=region(),st=stage();
 backdrop(t,camX,inDun()?10:Math.floor((s.stage-1)/50));
@@ -991,12 +1081,13 @@ if(!s.read){rect("#1c1840",na+2,GROUND-26,6,10);rect("#ffe45c",na+4,GROUND-25,2,
 const ca=st.chest.x*T-camX,cc=CHEST[st.chest.tier][1];
 chestArt(ca-1,cc,s.chest,st.chest.tier);if(!s.chest&&nearChest())label(keyLabel(keybinds.bag),ca+5,GROUND-15)
 for(const m of alive()){const a=m.x*T-camX;if(a<-30||a>210)continue;monster(m,a,t);if(Math.abs(m.x-s.px)<=6)label(m.name,a+(m.boss?15:5),GROUND-(m.boss?34:18))}
-for(const [id,o] of net?others():[]){const a=o.x*T-camX;if(a<-20||a>210)continue;const og=wear(o.g);if(og.pet)pet(og.pet,a-11,t);person(a,GROUND-12,1,o,1,og,o.x%2);label((o.champ?"[1000] ":"")+String(o.name).slice(0,12)+(o.stage==s.stage&&o.track==G.in?"":" "+(o.track=="dun"?"D":"S")+(+o.stage||1)),a+5,GROUND-15);
+for(const [id,o] of net?others():[]){const a=o.x*T-camX;if(a<-20||a>210)continue;const og=wear(o.g);if(og.pet)pet(og.pet,a-11,t);person(a,GROUND-12,1,o,1,og,o.x%2);label((o.champ?"[1000] ":"")+String(o.name).slice(0,12)+(o.stage==s.stage&&o.track==G.in?"":" "+(o.track=="dun"?"D":"S")+(+o.stage||1)),a+5,GROUND-15,!!o.owner);
   if(o.talk)speakerIcon(a+8,GROUND-22,t);
 }
 const sx=s.px*T-camX,up=Math.max(0,1-(performance.now()-jumpAt)/450),lift=Math.round(Math.sin(up*Math.PI)*18);
 rect("rgba(0,0,0,.35)",sx+1,GROUND-1,8,2);if(G.eq.pet)pet(G.eq.pet,sx-facing*11,t);const age=(performance.now()-swingAt)/LASTS[swing.kind],lunge=age>=0&&age<.5&&swing.kind!="wand"?facing*Math.sin(age*6.28)*4:0,hop=swing.kind=="hammer"&&age>=0&&age<.4?Math.sin(age/.4*3.14)*7:0;
 pose=poseFor(swingAt,swing);person(sx+lunge,GROUND-12-lift-hop,1,G.look,facing,G.eq,S().px%2);pose=0;
+if(isGameOwner(session&&session.email))label((G.champion?"[1000] ":"")+String(G.name).slice(0,12),sx+5,GROUND-15,true);
 if(voice.talking)speakerIcon(sx+facing*7,GROUND-22-lift-hop,t);
 effect(swingAt,swing,sx+5,GROUND-7-lift,facing,t);
 overlay()}
