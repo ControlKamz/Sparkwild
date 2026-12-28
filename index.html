@@ -555,8 +555,9 @@ function drawSettings(){
     grid.append(label,kb);
   }
   const reset=button("Reset to defaults",()=>{keybinds=Object.assign({},DEFAULT_KEYS);saveKeys();drawSettings();say("Keybinds reset.",300)});
+  const reqLink=button("Change requests",()=>{window.open("deeplink.html","_blank")},"Open change requests page");
   const done=button("Done",()=>{closeSettings();say("Settings closed.")});
-  box.replaceChildren(head,hint,grid,row(reset,done));
+  box.replaceChildren(head,hint,grid,row(reset,reqLink,done));
 }
 window.addEventListener("keydown",e=>{
   if($("settings").hidden)return;
